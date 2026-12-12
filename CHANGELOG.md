@@ -11,10 +11,10 @@ change in behaviour until you turn something on.
 
 ## [0.10.0] - 2026-12-13
 
-This release turns FluxTorrent into a download backend for TSNX
-([TorrentShopNX](https://github.com/Langegen/TorrentShopNX)) on the Switch:
-downloads run on the server, survive the console going to sleep, and are still
-there the next time TSNX asks for the same game.
+This release turns FluxTorrent into a background download service for
+TorrServer-compatible clients such as TSNX on the Switch: downloads run on the
+server, survive the client going to sleep, and are still there the next time the
+same link is requested.
 
 ### Added
 
@@ -31,7 +31,7 @@ there the next time TSNX asks for the same game.
 - **Waiting for sources.** A submission is registered even when no peer has the
   metadata yet. It shows as "waiting for sources" and starts by itself once a
   peer appears; failed tasks retry forever with a 1→10 minute backoff.
-- **Finished games are kept.** Completed content is excluded from disk cleanup,
+- **Finished content is kept.** Completed content is excluded from disk cleanup,
   re-attached on startup, and answered straight from the ledger on resubmission.
 - **Integrity check before answering `completed`.** File sizes on disk are
   compared with a 1% tolerance; a task whose files went missing or got truncated
@@ -47,7 +47,7 @@ there the next time TSNX asks for the same game.
   from the Tasks page; the result reports how many were added, reused or failed.
 - **Optional TSNX prefetch handshake** (`FT_TSNX_PREFETCH=1`). Unfinished tasks
   answer "not ready", so TSNX marks them failed and walks the rest of its queue;
-  the server downloads everything in parallel and each finished game answers
+  the server downloads everything in parallel and each finished item answers
   `completed` when it is retried.
 - **Sortable library**, newest first by default.
 - **Simplified Chinese README as the primary document, with an English
@@ -73,7 +73,7 @@ there the next time TSNX asks for the same game.
 - Copying a task's original link failed over plain HTTP (the clipboard API needs
   a secure context); it now goes through a fallback that also works on a LAN.
 - An evicted completed task kept answering `completed` from the ledger.
-- Finished games were missing from the library after a restart because they were
+- Finished content was missing from the library after a restart because it was
   not re-attached to the client.
 - A task whose peers had not appeared yet looked dead in the UI: no response, no
   state change, and a retry button that seemed to do nothing.

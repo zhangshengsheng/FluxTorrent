@@ -1,6 +1,6 @@
 # FluxTorrent
 
-**A TorrServer-compatible service for TSNX on the Switch: games download in the background on your server and stay there, ready whenever TSNX comes back to install them.**
+**A TorrServer-compatible BitTorrent service: downloads run in the background on your server and stay there, ready whenever a client reads them.**
 
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 [![Go](https://img.shields.io/badge/Go-1.27-00ADD8?logo=go)](https://go.dev)
@@ -28,52 +28,52 @@
 
 ## Why you need it
 
-The Switch is a poor place to leave a download running: storage is tight, and sleep, switching games, or a network drop will kill it. When TSNX ([TorrentShopNX](https://github.com/Langegen/TorrentShopNX)) downloads on its own, quitting the app or letting the console sleep throws the progress away, and the next attempt starts over.
+Leaving a download running on a portable device rarely works: sleep, switching apps, or a flaky network drops the connection and whatever had been fetched is wasted.
 
-FluxTorrent moves that work to a machine that stays on (a NAS, a mini PC, or a home server that can run Docker):
+FluxTorrent moves that work to a machine that stays on (a NAS, a mini PC, or a home server that can run Docker). The client only submits and reads:
 
-- TSNX only submits and installs; the downloading happens on the server;
-- finished games stay on disk, so they survive the Switch being turned off or TSNX being closed;
-- the next time TSNX asks for the same game, the server answers "already complete" and goes straight to installation.
+- the client submits a link and can leave; the downloading happens on the server;
+- finished content stays on disk, so it survives the client being turned off, sleeping, or reconnecting;
+- when the client asks for the same content again, the server answers "already complete" and goes straight to reading.
 
-To TSNX this is just a TorrServer. To the server it is a bunch of torrents quietly finishing in the background.
+To the client this is just a TorrServer. To the server it is a bunch of torrents quietly finishing and staying in place.
 
 ## Highlights
 
 | Feature | What it means |
 |---|---|
-| Background downloads | Submission returns instantly; downloading and installing are decoupled, so the Switch can power off any time |
+| Background downloads | Submission returns instantly; downloading and reading are decoupled, so the client can leave at any time |
 | Survives disconnects | Client disconnects, sleep, and restarts do not affect tasks. Only cancelling in the web UI stops one |
 | Never gives up | No sources is not an error; the task waits and starts on its own once sources appear. Failures retry with 1→10 minute backoff, indefinitely |
 | Idempotent submission | Submit the same link again: reuse if running, answer from the ledger if complete, rebuild if failed |
-| Finished means kept | Completed content is excluded from cleanup and stays readable and installable |
+| Finished means kept | Completed content is excluded from cleanup and stays readable |
 | Integrity check | File sizes on disk are checked with 1% tolerance before claiming completion again; short files are re-downloaded |
 | Diagnosable | Peer count, tracker count, and last data time make a stuck task explainable |
-| Reuses existing data | Content downloaded by Thunder or qBittorrent can be reused if the layout matches the torrent |
+| Reuses existing data | Content downloaded by another BitTorrent client can be reused if the layout matches the torrent |
 
 ## How it works
 
 ```mermaid
 sequenceDiagram
-    participant T as TSNX (Switch)
+    participant T as TorrServer client
     participant F as FluxTorrent
     participant B as BitTorrent
 
-    T->>F: ① POST /torrents (magnet link)
+    T->>F: ① POST /torrents (link)
     F-->>T: ② returns immediately, task recorded
-    F->>B: ③ background download, Switch idle
+    F->>B: ③ background download, client idle
     B-->>F: pieces
     T->>F: ④ GET /stream (HTTP Range)
-    F-->>T: ⑤ file bytes, install while reading
+    F-->>T: ⑤ file bytes, read on demand
 ```
 
-1. You tap download in TSNX, which sends the magnet link or torrent URL to this program via `POST /torrents` (`action=add`).
+1. The client sends the magnet link, torrent URL or BT hash to this program via `POST /torrents` (`action=add`).
 2. The program records the task in its ledger and returns immediately, then downloads in the background. Tasks are pinned to disk storage, and files land under `/downloads/<name from the torrent>/...`.
-3. The moment the download finishes, the ledger marks it `completed` and the files stay in place. It does not matter whether TSNX is online at that point.
-4. Next time you tap the same game in TSNX, the same link is submitted again and the ledger answers "completed" directly — no re-fetching, no re-hashing of the whole torrent.
-5. TSNX reads the file over HTTP Range requests through `GET /stream/...` and installs while it reads.
+3. The moment the download finishes, the ledger marks it `completed` and the files stay in place. It does not matter whether the client is online at that point.
+4. When the client asks for the same link again, the ledger answers "completed" directly — no re-fetching, no re-hashing of the whole torrent.
+5. The client reads the file over HTTP Range requests through `GET /stream/...`.
 
-> The only thing that cancels a task is you pressing cancel on the web task page. A client disconnecting, the Switch sleeping, or the server restarting only closes a window; it does not mean you no longer want the game.
+> The only thing that cancels a task is you pressing cancel on the web task page. A client disconnecting, the device sleeping, or the server restarting only closes a window; it does not mean you no longer need the content.
 
 ## Quick start
 
@@ -85,12 +85,12 @@ services:
     image: ghcr.io/zhangshengsheng/fluxtorrent:latest
     container_name: fluxtorrent
     ports:
-      - "7001:7001"          # HTTP: submission, status, reads during install
+      - "7001:7001"          # HTTP: submission, status, reads
       - "42069:42069/tcp"    # BitTorrent inbound
       - "42069:42069/udp"    # BitTorrent inbound (uTP, DHT)
     volumes:
       - ./config:/config         # settings and the task ledger (bbolt)
-      - ./downloads:/downloads   # downloaded game files
+      - ./downloads:/downloads   # downloaded content
     environment:
       - FT_CACHE_MODE=disk
       - FT_CACHE_PATH=/downloads
@@ -103,7 +103,7 @@ docker compose up -d
 
 Then open `http://<server-ip>:7001`.
 
-> Both volumes matter: lose `/config` and the task ledger is gone, lose `/downloads` and the game files are gone.
+> Both volumes matter: lose `/config` and the task ledger is gone, lose `/downloads` and the downloaded content is gone.
 
 ### docker run
 
@@ -146,7 +146,7 @@ torrserver_password =
 
 | Port | Protocol | Purpose |
 |---|---|---|
-| `7001` | TCP | Submission, status queries, and reads during install. Must be reachable from the Switch |
+| `7001` | TCP | Submission, status queries, and reads. Must be reachable from the client |
 | `42069` | TCP | Inbound BitTorrent connections |
 | `42069` | UDP | uTP and DHT. Opening it as well makes downloads faster |
 
@@ -163,21 +163,21 @@ Everything can be changed in the web UI and is persisted to `/config`.
 | Variable | Default | Description |
 |---|---|---|
 | `FT_LISTEN_HOST` | `0.0.0.0` | HTTP listen address |
-| `FT_LISTEN_PORT` | `7001` | HTTP port; this is what TSNX connects to |
+| `FT_LISTEN_PORT` | `7001` | HTTP port; this is what the client connects to |
 | `FT_BT_PORT` | `42069` | BitTorrent inbound port, both TCP and UDP |
 | `FT_CACHE_MODE` | `ram` | Default storage mode: `ram` or `disk`. Tasks always use disk regardless |
 | `FT_CACHE_SIZE_MB` | `1024` | Piece buffer limit in RAM mode |
-| `FT_CACHE_PATH` | `/downloads` | Disk storage root; games are downloaded here |
-| `FT_READAHEAD_MB` | `64` | Read-ahead ahead of the read head, which affects how smooth installs feel |
+| `FT_CACHE_PATH` | `/downloads` | Disk storage root; downloaded content is stored here |
+| `FT_READAHEAD_MB` | `64` | Read-ahead ahead of the read head, which affects how smooth reads feel |
 | `FT_API_TOKEN` | _(empty)_ | Optional bearer token for scripts and other machine clients using `/api/*` |
 | `FT_AUTH_PASSWORD` | _(empty)_ | When set, the UI requires a login and TSNX's `torrserver_password` should be the same value. Empty means no login |
 | `FT_AUTH_SESSION_HOURS` | `168` | Web session lifetime in hours (7 days by default) |
 | `FT_ACCESS_RESET` | _(empty)_ | Set to `1` to disable strict mode and clear allowed networks at startup, for when you have locked yourself out |
 | `FT_CONFIG_DIR` | `/config` | Directory holding the database |
 | `FT_TSNX_PREFETCH` | _(empty)_ | Set to `1` to enable prefetch mode: unfinished tasks answer "not ready" so TSNX skips ahead in its queue. See [Batch prefetch](#batch-prefetch) |
-| `FT_HTTP_LOG` | _(empty)_ | Set to `1` to log every HTTP request, useful when debugging installs |
+| `FT_HTTP_LOG` | _(empty)_ | Set to `1` to log every HTTP request, useful when debugging reads |
 
-For this program disk is the only destination: tasks are pinned to disk storage at submission, so even with `FT_CACHE_MODE=ram` the game is written completely under `FT_CACHE_PATH`. Setting `FT_CACHE_MODE=disk` only keeps the UI default consistent.
+For this program disk is the only destination: tasks are pinned to disk storage at submission, so even with `FT_CACHE_MODE=ram` the content is written completely under `FT_CACHE_PATH`. Setting `FT_CACHE_MODE=disk` only keeps the UI default consistent.
 
 ## Task rules
 
@@ -190,8 +190,8 @@ The ledger is the heart of this thing. The rules:
 - **Survives restarts.** In-flight tasks resume after a restart, and completed tasks are re-attached to the client so they can be read at any time.
 - **Idempotent resubmission.** Submit the same torrent again: still running means it keeps running, completed answers straight from the ledger, failed is retried.
 - **Only the web UI cancels.** Press cancel on the task page and the task stops, keeping the record as cancelled. To erase it entirely, use "delete record".
-- **Finished means kept.** Completed files stay on disk; cleanup skips content belonging to completed tasks, so your games are never deleted automatically.
-- **Integrity check before claiming completion.** Before answering "completed" again, the file sizes on disk are checked with a 1% tolerance. If anything is short, the old conclusion is dropped and the torrent is downloaded again, so TSNX does not fail halfway through an install.
+- **Finished means kept.** Completed files stay on disk; cleanup skips content belonging to completed tasks, so completed content is never deleted automatically.
+- **Integrity check before claiming completion.** Before answering "completed" again, the file sizes on disk are checked with a 1% tolerance. If anything is short, the old conclusion is dropped and the torrent is downloaded again, so the client does not fail halfway through a read.
 - **Manual pinning.** When several tasks are active, pin the one you want first and it gets the bandwidth.
 - **Self-recovery when stuck.** After 10 minutes without new data, existing peers are dropped and trackers are re-announced to try a different set of peers.
 - **Torrent saved as soon as metadata arrives.** Once metadata is available the `.torrent` is stored at `<cache path>/.torrents/<hash>.torrent`, useful for resubmission and troubleshooting.
@@ -199,7 +199,7 @@ The ledger is the heart of this thing. The rules:
 
 ## Importing existing files
 
-Games you already downloaded with Thunder, qBittorrent, or another client can be placed in the cache directory and reused, saving a full download.
+Content you already downloaded with another BitTorrent client can be placed in the cache directory and reused, saving a full download.
 
 ### Directory requirements
 
@@ -208,18 +208,18 @@ Games you already downloaded with Thunder, qBittorrent, or another client can be
 
 ### What breaks reuse
 
-- Clients like Thunder drop ads into the folder, rename directories, and flatten subdirectories. Any structural change means the data no longer matches the torrent, and the program can only treat it as not downloaded. Rearrange it to match the torrent first if you want to reuse it.
-- `thunder://` is a private Thunder wrapper whose content is often not the same as a public torrent and cannot be matched by infohash. Submit such resources as a magnet link instead.
+- Some clients drop extra files into the folder, rename directories, and flatten subdirectories. Any structural change means the data no longer matches the torrent, and the program can only treat it as not downloaded. Rearrange it to match the torrent first if you want to reuse it.
+- `thunder://` is a private wrapper format whose content is often not the same as a public torrent and cannot be matched by infohash. Submit such links as a magnet link instead.
 
 ### How verification happens
 
-Once files are in place, tap the same game in TSNX again (or submit the same link through the task API). The program compares the torrent's pieces against the data on disk, counts matching data toward progress, and only downloads what does not match.
+Once files are in place, request the same content from the client again (or submit the same link through the task API). The program compares the torrent's pieces against the data on disk, counts matching data toward progress, and only downloads what does not match.
 
 > There is no "verify everything" button: you cannot ask the program to scan the whole directory and report the result up front. Verification happens piece by piece while the task runs, so the most direct way to tell whether reuse worked is to submit once and see whether progress starts high.
 
 ## Batch prefetch
 
-TSNX submits one download at a time and shows the rest as "preparing"; the next one is only submitted after the previous finishes (its queue policy is hardcoded in `queue_policy.h`). Queue 10 games and the magnets of the last 9 never reach the server.
+TSNX submits one download at a time and shows the rest as "preparing"; the next one is only submitted after the previous finishes (its queue policy is hardcoded in `queue_policy.h`). Queue 10 tasks and the magnets of the last 9 never reach the server.
 
 ### Recommended: enable "skip slow programs" in TSNX
 
@@ -239,10 +239,10 @@ With it enabled, `POST /torrents` behaves like this:
 
 - a newly submitted task is still recorded and starts downloading in the background;
 - if the task is **not finished yet**, the endpoint answers "not ready", so TSNX marks it failed and moves to the next item in the queue;
-- the links of all 10 games therefore land on the server within a short time and download in parallel;
-- once a task **is completed**, the endpoint answers normally and TSNX goes straight to installation.
+- the whole queue's links therefore land on the server within a short time and download in parallel;
+- once a task **is completed**, the endpoint answers normally and TSNX goes straight to reading.
 
-To use it: enable the switch, add every game you want to TSNX's queue, and let the queue drain (they will show as failed, which is expected). When the server has finished them, retry those failed entries in TSNX (or tap download again); each one hits "completed" and jumps into installation.
+To use it: enable the switch, add every item you want to TSNX's queue, and let the queue drain (they will show as failed, which is expected). When the server has finished them, retry those failed entries in TSNX (or start the download again); each one hits "completed" and goes straight to reading.
 
 > Two caveats:
 >
@@ -269,7 +269,7 @@ All of these live on the same HTTP port (default `7001`):
 
 `index` is **1-based** and matches `file_stats[].id` returned by `/torrents`, which is the id TSNX uses when requesting `/stream`. Passing `0` or a non-numeric value falls back to the first file.
 
-> The play buttons are gone from the UI, but `/stream` must stay: the TSNX install flow reads files through it sequentially.
+> The play buttons are gone from the UI, but `/stream` must stay: clients read files through it sequentially.
 
 ### Task API
 
@@ -302,15 +302,15 @@ Look at three values on the task page: `peers`, `trackers`, and the last data ti
 
 ### Seeding time and ratio are 0 — is that normal?
 
-Yes. The point of a task is to finish the game and keep it, not to build ratio, so those two numbers mean nothing here. They only matter for private-tracker auto-seeding and for seeding rules you configure yourself.
+Yes. The point of a task is to finish the content and keep it, not to build ratio, so those two numbers mean nothing here. They only matter for private-tracker auto-seeding and for seeding rules you configure yourself.
 
 ### Trackers are unreachable / no peers at all.
 
 BitTorrent uses TCP and UDP and does not go through an HTTP proxy configured on the system. To route BT traffic through a proxy you need TUN mode or a global proxy that also captures UDP; setting `HTTP_PROXY` and similar variables does nothing for BT.
 
-### I tapped install in TSNX and it hangs — where do I look?
+### Reading in TSNX hangs — where do I look?
 
-Start with the server log: `docker logs -f fluxtorrent`. A healthy install shows a stream of `/stream` requests.
+Start with the server log: `docker logs -f fluxtorrent`. A healthy read shows a stream of `/stream` requests.
 
 | Symptom | Cause | What to do |
 |---|---|---|
@@ -326,7 +326,7 @@ Simplified Chinese by default. The language menu in the top right switches to En
 
 ### Can I use it as a normal downloader?
 
-Yes, it is just a TorrServer: submit a magnet and it downloads. It has no interest in seeding for ratio, so finished torrents simply sit there waiting to be installed.
+Yes, it is just a TorrServer: submit a magnet and it downloads. It has no interest in seeding for ratio, so finished torrents simply sit there waiting to be read.
 
 ## Building from source
 
@@ -351,8 +351,18 @@ Prebuilt images: `ghcr.io/zhangshengsheng/fluxtorrent:latest` (linux/amd64 and l
 
 Released under the [Apache-2.0](LICENSE) license; you may use, modify, and redistribute it under those terms.
 
-It builds on the work of others: the upstream project [jodacame/FluxTorrent](https://github.com/jodacame/FluxTorrent), the torrent engine [anacrolix/torrent](https://github.com/anacrolix/torrent), and [YouROK/TorrServer](https://github.com/YouROK/TorrServer), which designed the original TorrServer API. TSNX is developed by [Langegen](https://github.com/Langegen/TorrentShopNX) and is not affiliated with this project.
+### Acceptable use
 
-This program **ships with no content, trackers, indexers, or download sources**; it only turns BitTorrent data into an HTTP read interface. The software is provided "as is", without warranty of any kind, express or implied (see [LICENSE](LICENSE) for the full terms). To the maximum extent permitted by law, the authors and contributors are not liable for any consequences of using this software.
+This program is a protocol bridge and local cache: it downloads BitTorrent data to local disk and serves it to clients over HTTP Range requests. It **does not provide, host, index, or search any content**, ships with no torrent files, trackers, indexer addresses, or download sources, and cannot know what links a user will submit.
 
-**You are fully responsible** for what you submit, download, store, and distribute through it, and for making sure your use complies with the laws where you live and with the rules of the trackers or networks you connect to. Use it only for content you have the right to download and install.
+Use it only for content you have the right to obtain and use, such as works you own, content you are licensed to access, or material that is in the public domain or covered by fair use where you live. Downloading or sharing copyrighted works without the rightsholder's permission may be unlawful in many jurisdictions, and that responsibility rests with the user.
+
+If you believe this project or its documentation infringes your rights, please contact us through the repository's issues or the contact details in the repository profile, and we will respond promptly.
+
+### Provenance and warranty
+
+It builds on the work of others: the upstream project [jodacame/FluxTorrent](https://github.com/jodacame/FluxTorrent), the torrent engine [anacrolix/torrent](https://github.com/anacrolix/torrent), and [YouROK/TorrServer](https://github.com/YouROK/TorrServer), which designed the original TorrServer API. TSNX is developed by [Langegen](https://github.com/Langegen/TorrentShopNX) and is not affiliated with this project; this project only implements the TorrServer-compatible endpoints needed to talk to it.
+
+The software is provided "as is", without warranty of any kind, express or implied (see [LICENSE](LICENSE) for the full terms). To the maximum extent permitted by law, the authors and contributors are not liable for any consequences of using this software.
+
+**You are fully responsible** for what you submit, download, store, and distribute through it, and for making sure your use complies with the laws where you live and with the terms of the trackers or networks you connect to. Use it only for content you have the right to obtain and use.
