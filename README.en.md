@@ -1,6 +1,6 @@
 # FluxTorrent
 
-**A TorrServer-compatible service for TSNX on the Switch: download the game on a server or PC, keep it there, and let TSNX install it whenever it wants.**
+**A TorrServer-compatible service for TSNX on the Switch: games download in the background on your server and stay there, ready whenever TSNX comes back to install them.**
 
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 [![Go](https://img.shields.io/badge/Go-1.27-00ADD8?logo=go)](https://go.dev)
@@ -10,7 +10,23 @@
 
 ---
 
-## The problem it solves
+## Contents
+
+- [Why you need it](#why-you-need-it)
+- [Highlights](#highlights)
+- [How it works](#how-it-works)
+- [Quick start](#quick-start)
+- [Connecting TSNX](#connecting-tsnx)
+- [Configuration](#configuration)
+- [Task rules](#task-rules)
+- [Importing existing files](#importing-existing-files)
+- [Batch prefetch](#batch-prefetch)
+- [API reference](#api-reference)
+- [FAQ](#faq)
+- [Building from source](#building-from-source)
+- [License and disclaimer](#license-and-disclaimer)
+
+## Why you need it
 
 The Switch is a poor place to leave a download running: storage is tight, and sleep, switching games, or a network drop will kill it. When TSNX ([TorrentShopNX](https://github.com/Langegen/TorrentShopNX)) downloads on its own, quitting the app or letting the console sleep throws the progress away, and the next attempt starts over.
 
@@ -22,7 +38,34 @@ FluxTorrent moves that work to a machine that stays on (a NAS, a mini PC, or a h
 
 To TSNX this is just a TorrServer. To the server it is a bunch of torrents quietly finishing in the background.
 
+## Highlights
+
+| Feature | What it means |
+|---|---|
+| Background downloads | Submission returns instantly; downloading and installing are decoupled, so the Switch can power off any time |
+| Survives disconnects | Client disconnects, sleep, and restarts do not affect tasks. Only cancelling in the web UI stops one |
+| Never gives up | No sources is not an error; the task waits and starts on its own once sources appear. Failures retry with 1→10 minute backoff, indefinitely |
+| Idempotent submission | Submit the same link again: reuse if running, answer from the ledger if complete, rebuild if failed |
+| Finished means kept | Completed content is excluded from cleanup and stays readable and installable |
+| Integrity check | File sizes on disk are checked with 1% tolerance before claiming completion again; short files are re-downloaded |
+| Diagnosable | Peer count, tracker count, and last data time make a stuck task explainable |
+| Reuses existing data | Content downloaded by Thunder or qBittorrent can be reused if the layout matches the torrent |
+
 ## How it works
+
+```mermaid
+sequenceDiagram
+    participant T as TSNX (Switch)
+    participant F as FluxTorrent
+    participant B as BitTorrent
+
+    T->>F: ① POST /torrents (magnet link)
+    F-->>T: ② returns immediately, task recorded
+    F->>B: ③ background download, Switch idle
+    B-->>F: pieces
+    T->>F: ④ GET /stream (HTTP Range)
+    F-->>T: ⑤ file bytes, install while reading
+```
 
 1. You tap download in TSNX, which sends the magnet link or torrent URL to this program via `POST /torrents` (`action=add`).
 2. The program records the task in its ledger and returns immediately, then downloads in the background. Tasks are pinned to disk storage, and files land under `/downloads/<name from the torrent>/...`.
@@ -30,66 +73,11 @@ To TSNX this is just a TorrServer. To the server it is a bunch of torrents quiet
 4. Next time you tap the same game in TSNX, the same link is submitted again and the ledger answers "completed" directly — no re-fetching, no re-hashing of the whole torrent.
 5. TSNX reads the file over HTTP Range requests through `GET /stream/...` and installs while it reads.
 
-The only thing that cancels a task is you pressing cancel on the web task page. A client disconnecting, the Switch sleeping, or the server restarting only closes a window; it does not mean you no longer want the game.
-
-## Connecting TSNX
-
-Edit `config.ini` in the TSNX folder on the Switch (only the relevant entries are shown; leave the rest alone):
-
-```
-data_mode = torrserver
-torrserver_url = http://192.168.1.10:7001
-torrserver_login =
-torrserver_password =
-```
-
-- `data_mode` must be `torrserver`, otherwise TSNX downloads on the console instead of using an external service.
-- `torrserver_url` is the address of this program; the default port is `7001` (matching `FT_LISTEN_PORT`). Use `http://` and no trailing slash.
-- Login and password map to this program's authentication:
-  - If `FT_AUTH_PASSWORD` is not set, leave both blank and the service is open.
-  - If `FT_AUTH_PASSWORD` (or `FT_API_TOKEN`) is set, put that password in `torrserver_password`. `torrserver_login` can be anything; the username is not checked, only the password.
-- Ports and firewall:
-  - TCP `7001` must be reachable from the Switch. It carries submission, status queries, and the reads used during installation.
-  - Opening TCP and UDP `42069` is recommended for inbound BitTorrent connections. More peers can connect to you, which means faster downloads. Outbound-only works, but peers are harder to find.
-  - With Docker, the published ports must match the real ones, or nothing outside can connect.
-- Same LAN is the easiest setup. Across subnets or over the internet, make sure routers, firewalls, and reverse proxies all allow these ports.
-
-## TorrServer-compatible endpoints
-
-These TorrServer endpoints are implemented, all on the same HTTP port (default `7001`):
-
-| Method | Path | Purpose |
-|---|---|---|
-| GET | `/echo` | Version probe; clients use it to detect a TorrServer |
-| POST | `/torrents` | Control endpoint: `add` / `list` / `get` / `rem` / `drop` / `set`. TSNX uses `add` |
-| POST | `/settings` | `get` / `set` settings, with best-effort field mapping |
-| GET | `/stream/{name}?link={hash}&index={N}` | File contents with HTTP Range support |
-| GET | `/stream?link={hash}&index={N}` | Same, without the file name |
-| GET | `/play/{hash}/{index}` | Shortcut for reading contents |
-| GET | `/playlist` | M3U playlist for a single torrent |
-| GET | `/playlist/{name}` | Same, with the file name |
-| GET | `/playlistall/all.m3u` | Combined M3U of all active torrents |
-
-About `index`: it is **1-based**. The number matches `file_stats[].id` returned by `/torrents`, and that is the id TSNX uses when requesting `/stream`. Passing `0` or a non-numeric value falls back to the first file.
-
-The play buttons are gone from the UI, but `/stream` must stay: the TSNX install flow reads files through it sequentially.
-
-The program's own task API lives on the same port:
-
-```
-POST   /api/tasks                    { "link": "magnet:…", "source"?: … }
-GET    /api/tasks                    → all ledger records, newest first
-GET    /api/tasks/{hash}             → a single record
-POST   /api/tasks/{hash}/retry       → retry
-POST   /api/tasks/{hash}/cancel      → stop the task, keep the record as cancelled
-POST   /api/tasks/{hash}/priority    → {"priority":1|0} pin or unpin
-GET    /api/tasks/{hash}/torrent     → the saved .torrent file
-DELETE /api/tasks/{hash}             → forget the record (?withFiles=true deletes the files too)
-```
+> The only thing that cancels a task is you pressing cancel on the web task page. A client disconnecting, the Switch sleeping, or the server restarting only closes a window; it does not mean you no longer want the game.
 
 ## Quick start
 
-With Docker Compose:
+### Docker Compose (recommended)
 
 ```yaml
 services:
@@ -113,9 +101,11 @@ services:
 docker compose up -d
 ```
 
-Then open `http://<server-ip>:7001`. Both volumes matter: lose `/config` and the task ledger is gone, lose `/downloads` and the game files are gone.
+Then open `http://<server-ip>:7001`.
 
-Or with `docker run`:
+> Both volumes matter: lose `/config` and the task ledger is gone, lose `/downloads` and the game files are gone.
+
+### docker run
 
 ```bash
 docker run -d --name fluxtorrent \
@@ -127,9 +117,48 @@ docker run -d --name fluxtorrent \
   ghcr.io/zhangshengsheng/fluxtorrent:latest
 ```
 
+### Verify
+
+If the UI opens in a browser and `curl http://<server-ip>:7001/echo` returns a version, the service is ready for the TSNX setup below.
+
+## Connecting TSNX
+
+### config.ini
+
+Edit `config.ini` in the TSNX folder on the Switch (only the relevant entries are shown; leave the rest alone):
+
+```ini
+data_mode = torrserver
+torrserver_url = http://192.168.1.10:7001
+torrserver_login =
+torrserver_password =
+```
+
+- `data_mode` must be `torrserver`, otherwise TSNX downloads on the console instead of using an external service.
+- `torrserver_url` is the address of this program; the default port is `7001` (matching `FT_LISTEN_PORT`). Use `http://` and no trailing slash.
+
+### Authentication
+
+- If `FT_AUTH_PASSWORD` is not set, leave both credentials blank and the service is open.
+- If `FT_AUTH_PASSWORD` (or `FT_API_TOKEN`) is set, put that password in `torrserver_password`. `torrserver_login` can be anything; the username is not checked, only the password.
+
+### Ports and firewall
+
+| Port | Protocol | Purpose |
+|---|---|---|
+| `7001` | TCP | Submission, status queries, and reads during install. Must be reachable from the Switch |
+| `42069` | TCP | Inbound BitTorrent connections |
+| `42069` | UDP | uTP and DHT. Opening it as well makes downloads faster |
+
+- Outbound-only works, but fewer peers can connect to you, so peers are harder to find.
+- With Docker, the published ports must match the real ones, or nothing outside can connect.
+- Same LAN is the easiest setup. Across subnets or over the internet, make sure routers, firewalls, and reverse proxies all allow these ports.
+
 ## Configuration
 
-Everything can be changed in the web UI and is persisted to `/config`. Environment variables are used to pin values: **once an `FT_*` variable exists, it wins on every start**, and the matching field in the UI is marked as fixed by it. Edits there only last until the next restart.
+Everything can be changed in the web UI and is persisted to `/config`.
+
+> Once an `FT_*` variable exists, it wins on every start. The matching field in the UI is marked as fixed by it, and edits there only last until the next restart.
 
 | Variable | Default | Description |
 |---|---|---|
@@ -145,6 +174,8 @@ Everything can be changed in the web UI and is persisted to `/config`. Environme
 | `FT_AUTH_SESSION_HOURS` | `168` | Web session lifetime in hours (7 days by default) |
 | `FT_ACCESS_RESET` | _(empty)_ | Set to `1` to disable strict mode and clear allowed networks at startup, for when you have locked yourself out |
 | `FT_CONFIG_DIR` | `/config` | Directory holding the database |
+| `FT_TSNX_PREFETCH` | _(empty)_ | Set to `1` to enable prefetch mode: unfinished tasks answer "not ready" so TSNX skips ahead in its queue. See [Batch prefetch](#batch-prefetch) |
+| `FT_HTTP_LOG` | _(empty)_ | Set to `1` to log every HTTP request, useful when debugging installs |
 
 For this program disk is the only destination: tasks are pinned to disk storage at submission, so even with `FT_CACHE_MODE=ram` the game is written completely under `FT_CACHE_PATH`. Setting `FT_CACHE_MODE=disk` only keeps the UI default consistent.
 
@@ -170,30 +201,37 @@ The ledger is the heart of this thing. The rules:
 
 Games you already downloaded with Thunder, qBittorrent, or another client can be placed in the cache directory and reused, saving a full download.
 
-The requirement is simple and strict:
+### Directory requirements
 
 - **The path must be `/downloads/<name from the torrent>/...`.** The directory name must match the torrent's root directory exactly, and the layout, file names, and sizes inside must match too.
 - Single-file torrents have no outer directory; put the file at `/downloads/<file name>`.
+
+### What breaks reuse
+
 - Clients like Thunder drop ads into the folder, rename directories, and flatten subdirectories. Any structural change means the data no longer matches the torrent, and the program can only treat it as not downloaded. Rearrange it to match the torrent first if you want to reuse it.
 - `thunder://` is a private Thunder wrapper whose content is often not the same as a public torrent and cannot be matched by infohash. Submit such resources as a magnet link instead.
 
+### How verification happens
+
 Once files are in place, tap the same game in TSNX again (or submit the same link through the task API). The program compares the torrent's pieces against the data on disk, counts matching data toward progress, and only downloads what does not match.
 
-Note that **there is no "verify everything" button**: you cannot ask the program to scan the whole directory and report the result up front. Verification happens piece by piece while the task runs, so the most direct way to tell whether reuse worked is to submit once and see whether progress starts high.
+> There is no "verify everything" button: you cannot ask the program to scan the whole directory and report the result up front. Verification happens piece by piece while the task runs, so the most direct way to tell whether reuse worked is to submit once and see whether progress starts high.
 
-## Batch prefetch: let TSNX walk its whole queue
+## Batch prefetch
 
 TSNX submits one download at a time and shows the rest as "preparing"; the next one is only submitted after the previous finishes (its queue policy is hardcoded in `queue_policy.h`). Queue 10 games and the magnets of the last 9 never reach the server.
 
 ### Recommended: enable "skip slow programs" in TSNX
 
-TSNX has a "skip slow programs" option. When enabled it submits the queue's magnets one after another, skipping anything it judges slow (for us: anything not finished yet) and moving on. The whole queue's links therefore reach the server quickly, and the server creates tasks in parallel and downloads them in the background. This path happens entirely on the TSNX side and needs no server configuration, so it is the preferred option.
+TSNX has a "skip slow programs" option. When enabled it submits the queue's magnets one after another, skipping anything it judges slow (for us: anything not finished yet) and moving on. The whole queue's links therefore reach the server quickly, and the server creates tasks in parallel and downloads them in the background.
+
+This path happens entirely on the TSNX side and needs no server configuration, so it is the preferred option.
 
 ### Fallback: the server-side prefetch switch
 
 If your TSNX build lacks that option, or you would rather not touch its settings, the server has an `FT_TSNX_PREFETCH` switch that works around the same limit:
 
-```
+```bash
 FT_TSNX_PREFETCH=1
 ```
 
@@ -206,43 +244,87 @@ With it enabled, `POST /torrents` behaves like this:
 
 To use it: enable the switch, add every game you want to TSNX's queue, and let the queue drain (they will show as failed, which is expected). When the server has finished them, retry those failed entries in TSNX (or tap download again); each one hits "completed" and jumps into installation.
 
-Two caveats:
+> Two caveats:
+>
+> - the switch is only meant for batch prefetch. For everyday single downloads, turn it off, otherwise everything in TSNX shows as failed;
+> - failed entries are not retried automatically; you have to tap them in TSNX once. That is TSNX behaviour and the server cannot do it for you.
 
-- the switch is only meant for batch prefetch. For everyday single downloads, turn it off, otherwise everything in TSNX shows as failed;
-- failed entries are not retried automatically; you have to tap them in TSNX once. That is TSNX behaviour and the server cannot do it for you.
+## API reference
+
+### TorrServer-compatible endpoints
+
+All of these live on the same HTTP port (default `7001`):
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/echo` | Version probe; clients use it to detect a TorrServer |
+| POST | `/torrents` | Control endpoint: `add` / `list` / `get` / `rem` / `drop` / `set`. TSNX uses `add` |
+| POST | `/settings` | `get` / `set` settings, with best-effort field mapping |
+| GET | `/stream/{name}?link={hash}&index={N}` | File contents with HTTP Range support |
+| GET | `/stream?link={hash}&index={N}` | Same, without the file name |
+| GET | `/play/{hash}/{index}` | Shortcut for reading contents |
+| GET | `/playlist` | M3U playlist for a single torrent |
+| GET | `/playlist/{name}` | Same, with the file name |
+| GET | `/playlistall/all.m3u` | Combined M3U of all active torrents |
+
+`index` is **1-based** and matches `file_stats[].id` returned by `/torrents`, which is the id TSNX uses when requesting `/stream`. Passing `0` or a non-numeric value falls back to the first file.
+
+> The play buttons are gone from the UI, but `/stream` must stay: the TSNX install flow reads files through it sequentially.
+
+### Task API
+
+The program's own task endpoints are on the same port:
+
+```http
+POST   /api/tasks                    { "link": "magnet:…", "source"?: … }
+GET    /api/tasks                    → all ledger records, newest first
+GET    /api/tasks/{hash}             → a single record
+POST   /api/tasks/{hash}/retry       → retry
+POST   /api/tasks/{hash}/cancel      → stop the task, keep the record as cancelled
+POST   /api/tasks/{hash}/priority    → {"priority":1|0} pin or unpin
+GET    /api/tasks/{hash}/torrent     → the saved .torrent file
+DELETE /api/tasks/{hash}             → forget the record (?withFiles=true deletes the files too)
+```
+
+With `FT_API_TOKEN` set, send `Authorization: Bearer <token>`.
 
 ## FAQ
 
-**A task is stuck at 0% — how do I tell what is wrong?**
+### A task is stuck at 0% — how do I tell what is wrong?
 
 Look at three values on the task page: `peers`, `trackers`, and the last data time.
 
-- `trackers` is 0: the torrent carries no tracker and can only find peers via DHT, so slow is normal. You can enable "automatically add trackers to public torrents" in settings.
-- `peers` is 0 and never moves: nobody connected. Check that TCP and UDP `42069` are open, or that the resource is simply unpopular.
-- `peers` is non-zero but the last data time is stale: peers are connected but not sending. After 10 minutes the program disconnects and re-announces automatically.
+| Symptom | Meaning | What to do |
+|---|---|---|
+| `trackers` is 0 | The torrent carries no tracker and can only find peers via DHT | Slow is normal; enable "automatically add trackers to public torrents" in settings |
+| `peers` is 0 and never moves | Nobody connected | Check that TCP and UDP `42069` are open, or that the resource is unpopular |
+| `peers` is non-zero but the last data time is stale | Peers are connected but not sending | Wait 10 minutes; the program disconnects and re-announces automatically |
 
-**Seeding time and ratio are 0 — is that normal?**
+### Seeding time and ratio are 0 — is that normal?
 
 Yes. The point of a task is to finish the game and keep it, not to build ratio, so those two numbers mean nothing here. They only matter for private-tracker auto-seeding and for seeding rules you configure yourself.
 
-**Trackers are unreachable / no peers at all.**
+### Trackers are unreachable / no peers at all.
 
 BitTorrent uses TCP and UDP and does not go through an HTTP proxy configured on the system. To route BT traffic through a proxy you need TUN mode or a global proxy that also captures UDP; setting `HTTP_PROXY` and similar variables does nothing for BT.
 
-**I tapped install in TSNX and it hangs — where do I look?**
+### I tapped install in TSNX and it hangs — where do I look?
 
 Start with the server log: `docker logs -f fluxtorrent`. A healthy install shows a stream of `/stream` requests.
 
-- No `/stream` requests at all: the request never arrived. Check `torrserver_url`, the firewall, and the `7001` port mapping.
-- Requests arrive and fail quickly: confirm the task is `completed` and the files are still on disk.
-- The `index` in requests looks wrong: indexes are 1-based and match `file_stats[].id` from `/torrents`.
-- For detailed request logging, set `FT_HTTP_LOG=1` and restart; every request is then logged.
+| Symptom | Cause | What to do |
+|---|---|---|
+| No `/stream` requests at all | The request never arrived | Check `torrserver_url`, the firewall, and the `7001` port mapping |
+| Requests arrive and fail quickly | Task state or files are wrong | Confirm the task is `completed` and the files are still on disk |
+| The `index` in requests looks wrong | Numbering convention mismatch | Indexes are 1-based and match `file_stats[].id` from `/torrents` |
 
-**What language is the UI in?**
+For detailed request logging, set `FT_HTTP_LOG=1` and restart; every request is then logged.
+
+### What language is the UI in?
 
 Simplified Chinese by default. The language menu in the top right switches to English or Spanish, and the choice is remembered per browser.
 
-**Can I use it as a normal downloader?**
+### Can I use it as a normal downloader?
 
 Yes, it is just a TorrServer: submit a magnet and it downloads. It has no interest in seeding for ratio, so finished torrents simply sit there waiting to be installed.
 

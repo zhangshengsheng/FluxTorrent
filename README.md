@@ -1,6 +1,6 @@
 # FluxTorrent
 
-**给 Switch 上的 TSNX 用的 TorrServer 兼容服务：在服务器或 PC 上把游戏下完并留着，TSNX 随时来装。**
+**给 Switch 上的 TSNX 用的 TorrServer 兼容服务：游戏在服务器上后台下完并留住，TSNX 随时回来装。**
 
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 [![Go](https://img.shields.io/badge/Go-1.27-00ADD8?logo=go)](https://go.dev)
@@ -10,94 +10,74 @@
 
 ---
 
-## 它解决什么问题
+## 目录
 
-Switch 不是一台适合挂机下载的设备：存储空间紧张，休眠、切游戏、断网都会把下载掐掉。
-TSNX（[TorrentShopNX](https://github.com/Langegen/TorrentShopNX)）自己下载时，一旦退出或休眠，这次下载就白费了，
-下次回来还得从头开始。
+- [为什么需要它](#为什么需要它)
+- [核心特性](#核心特性)
+- [工作方式](#工作方式)
+- [快速开始](#快速开始)
+- [与 TSNX 对接](#与-tsnx-对接)
+- [配置](#配置)
+- [任务规则](#任务规则)
+- [导入已有文件](#导入已有文件)
+- [批量预取](#批量预取)
+- [接口参考](#接口参考)
+- [常见问题](#常见问题)
+- [从源码构建](#从源码构建)
+- [许可证与免责声明](#许可证与免责声明)
+
+## 为什么需要它
+
+Switch 不是一台适合挂机下载的设备：存储空间紧张，休眠、切游戏、断网都会把下载掐掉。TSNX（[TorrentShopNX](https://github.com/Langegen/TorrentShopNX)）自己下载时，一旦退出或休眠，这次下载就白费了，下次回来还得从头开始。
 
 FluxTorrent 把这件苦活挪到一台常开的机器上（NAS、小主机、家里的 PC 都行，只要能跑 Docker）：
 
 - TSNX 只负责「提交」和「安装」，下载在服务端进行；
-- 下载完成的游戏会一直留在磁盘上，不会因为 Switch 关机、TSNX 关掉而消失；
+- 下载完成的游戏一直留在磁盘上，不会因为 Switch 关机、TSNX 关掉而消失；
 - TSNX 下次回来点同一个游戏，服务端立刻应答「已完成」，直接进入安装流程。
 
 对 TSNX 来说，它面对的就是一个 TorrServer；对服务器来说，它只是把一堆种子安静地下完。
 
+## 核心特性
+
+| 特性 | 说明 |
+|---|---|
+| 后台下载 | 提交即返回，下载与安装解耦，Switch 可以随时关机 |
+| 断线不丢 | 客户端断开、休眠、服务重启都不影响任务，只有网页上点取消才会停 |
+| 永不放弃 | 没有资源不报错，标为「等待资源」，有源后自动开始，失败按 1→10 分钟退避无限重试 |
+| 幂等提交 | 同一链接反复提交，运行中复用、已完成直答、失败重建 |
+| 完成即保留 | 已完成内容不参与磁盘清理，随时可读、可装 |
+| 完整性核对 | 重复提交前核对磁盘文件大小（1% 容差），不合格就重新下载 |
+| 可诊断 | 显示 peers、trackers、最后数据时间，卡住时能定位原因 |
+| 可复用旧文件 | 迅雷 / qBittorrent 下过的内容按种子结构放好即可续用 |
+
 ## 工作方式
 
+```mermaid
+sequenceDiagram
+    participant T as TSNX（Switch）
+    participant F as FluxTorrent
+    participant B as BitTorrent
+
+    T->>F: ① POST /torrents 提交磁力链接
+    F-->>T: ② 立即返回，任务已入台账
+    F->>B: ③ 后台下载，不占用 Switch
+    B-->>F: 数据分片
+    T->>F: ④ GET /stream 按 Range 读文件
+    F-->>T: ⑤ 文件内容，边读边安装
+```
+
 1. 你在 TSNX 里点下载，它向本程序 `POST /torrents`（`action=add`）提交磁力链接或种子地址。
-2. 本程序先把任务写进台账，立刻返回，然后转到后台下载。任务强制使用磁盘存储，
-   文件落在 `/downloads/<种子里的 name>/...`。
+2. 本程序先把任务写进台账，立刻返回，然后转到后台下载。任务强制使用磁盘存储，文件落在 `/downloads/<种子里的 name>/...`。
 3. 下载完成的瞬间，台账状态变成 `completed`，文件原地保留。此刻 TSNX 在不在线都无所谓。
-4. 你下次在 TSNX 里点同一个游戏，同一份链接再次提交，台账直接回「已完成」，
-   不重新抓取，也不重新校验整颗种子。
+4. 你下次在 TSNX 里点同一个游戏，同一份链接再次提交，台账直接回「已完成」，不重新抓取，也不重新校验整颗种子。
 5. TSNX 通过 `GET /stream/...` 以 HTTP Range 顺序读取文件内容，边读边安装。
 
-整个流程里，唯一的「取消」是你在网页的任务页上点取消。客户端断开、Switch 休眠、服务重启，
-都只是关掉了一个窗口，不等于你不要这个游戏了。
-
-## 和 TSNX 对接
-
-在 Switch 的 TSNX 目录里改 `config.ini`（只列相关项，其余保持原样）：
-
-```
-data_mode = torrserver
-torrserver_url = http://192.168.1.10:7001
-torrserver_login =
-torrserver_password =
-```
-
-- `data_mode` 必须是 `torrserver`，TSNX 才会连外部服务而不是自己下载。
-- `torrserver_url` 填本程序的地址，端口默认 `7001`（对应 `FT_LISTEN_PORT`）。填 `http://`，不要加结尾斜杠。
-- 登录与密码对应本程序的认证设置：
-  - 没设 `FT_AUTH_PASSWORD` 时，两项留空即可，服务是开放的。
-  - 设了 `FT_AUTH_PASSWORD`（或 `FT_API_TOKEN`）时，`torrserver_password` 填那个密码，
-    `torrserver_login` 随便写（本程序不校验用户名，只比对密码）。
-- 端口与防火墙：
-  - `7001` TCP 必须能从 Switch 访问，这是提交、状态查询和安装读取共用的端口。
-  - `42069` 的 TCP 和 UDP 建议一并放行，用于 BitTorrent 入站连接，主动连入的 peer 多一些，下载更快。
-    只出不进也能跑，只是容易找不到人。
-  - 走 Docker 时，端口映射要和实际端口一致，否则外面根本连不进来。
-- 同一局域网最省事。跨网段或跨公网时，确认中间的路由、防火墙和反向代理都放行了这些端口。
-
-## TorrServer 兼容接口
-
-以下是已经实现的 TorrServer 接口，全部挂在同一个 HTTP 端口（默认 `7001`）上：
-
-| 方法 | 路径 | 用途 |
-|---|---|---|
-| GET | `/echo` | 版本探测，客户端用它判断对面是不是 TorrServer |
-| POST | `/torrents` | 控制端点：`add` / `list` / `get` / `rem` / `drop` / `set`。TSNX 用 `add` |
-| POST | `/settings` | `get` / `set` 设置，做尽力而为的字段映射 |
-| GET | `/stream/{name}?link={hash}&index={N}` | 按文件读取内容，支持 HTTP Range |
-| GET | `/stream?link={hash}&index={N}` | 同上，不带文件名 |
-| GET | `/play/{hash}/{index}` | 读取内容的快捷路径 |
-| GET | `/playlist` | 单个种子的 M3U 播放列表 |
-| GET | `/playlist/{name}` | 同上，带文件名 |
-| GET | `/playlistall/all.m3u` | 所有活动种子的 M3U 总表 |
-
-关于 `index`：**从 1 开始**。这个编号与 `/torrents` 返回的 `file_stats[].id` 一致，TSNX 正是拿这个 id 来请求
-`/stream` 的。传 0 或非数字会被当作第一个文件处理。
-
-界面上的播放按钮已经去掉了，但 `/stream` 端点必须保留：TSNX 的安装过程就是靠它顺序读取文件的。
-
-本程序自己的任务 API 也在同一个端口上：
-
-```
-POST   /api/tasks                    { "link": "magnet:…", "source"?: … }
-GET    /api/tasks                    → 台账全部记录，按时间倒序
-GET    /api/tasks/{hash}             → 单条记录
-POST   /api/tasks/{hash}/retry       → 重试
-POST   /api/tasks/{hash}/cancel      → 停止任务，记录保留为「已取消」
-POST   /api/tasks/{hash}/priority    → {"priority":1|0} 手动置顶／取消置顶
-GET    /api/tasks/{hash}/torrent     → 已保存的 .torrent 文件
-DELETE /api/tasks/{hash}             → 忘记这条记录（?withFiles=true 连文件一起删）
-```
+> 整个流程里，唯一的「取消」是你在网页的任务页上点取消。客户端断开、Switch 休眠、服务重启，都只是关掉了一个窗口，不等于你不要这个游戏了。
 
 ## 快速开始
 
-用 Docker Compose：
+### Docker Compose（推荐）
 
 ```yaml
 services:
@@ -121,10 +101,11 @@ services:
 docker compose up -d
 ```
 
-然后打开 `http://<服务器IP>:7001` 就能看到界面。两个卷都要挂：`/config` 丢了任务台账就没了，
-`/downloads` 丢了游戏文件就没了，两者缺一不可。
+打开 `http://<服务器IP>:7001` 就能看到界面。
 
-也可以直接用 `docker run`：
+> 两个卷都要挂：`/config` 丢了任务台账就没了，`/downloads` 丢了游戏文件就没了，两者缺一不可。
+
+### docker run
 
 ```bash
 docker run -d --name fluxtorrent \
@@ -136,10 +117,48 @@ docker run -d --name fluxtorrent \
   ghcr.io/zhangshengsheng/fluxtorrent:latest
 ```
 
+### 验证
+
+浏览器能打开界面、`curl http://<服务器IP>:7001/echo` 有版本返回，就说明服务已经就绪，可以接着配 TSNX。
+
+## 与 TSNX 对接
+
+### config.ini
+
+在 Switch 的 TSNX 目录里修改 `config.ini`（只列相关项，其余保持原样）：
+
+```ini
+data_mode = torrserver
+torrserver_url = http://192.168.1.10:7001
+torrserver_login =
+torrserver_password =
+```
+
+- `data_mode` 必须是 `torrserver`，TSNX 才会连外部服务而不是自己下载。
+- `torrserver_url` 填本程序的地址，端口默认 `7001`（对应 `FT_LISTEN_PORT`）。填 `http://`，不要加结尾斜杠。
+
+### 认证
+
+- 没设 `FT_AUTH_PASSWORD` 时，`torrserver_login` 与 `torrserver_password` 留空即可，服务是开放的。
+- 设了 `FT_AUTH_PASSWORD`（或 `FT_API_TOKEN`）时，`torrserver_password` 填那个密码，`torrserver_login` 随便写（本程序不校验用户名，只比对密码）。
+
+### 端口与防火墙
+
+| 端口 | 协议 | 用途 |
+|---|---|---|
+| `7001` | TCP | 提交、状态查询、安装读取，Switch 必须能访问 |
+| `42069` | TCP | BitTorrent 入站连接 |
+| `42069` | UDP | uTP 与 DHT，一起放行下载更快 |
+
+- 只出不进也能跑，只是主动连入的 peer 少，容易找不到人。
+- 走 Docker 时，端口映射要和实际端口一致，否则外面根本连不进来。
+- 同一局域网最省事。跨网段或跨公网时，确认中间的路由、防火墙和反向代理都放行了这些端口。
+
 ## 配置
 
-所有设置都能在网页里改，并持久化到 `/config`。环境变量用来把某些项钉死：**某个 `FT_*` 变量一旦存在，
-每次启动都会以它为准**，界面上对应该字段会标注「由 FT_… 固定」，改了也只生效到下次重启。
+所有设置都能在网页里改，并持久化到 `/config`。
+
+> 某个 `FT_*` 变量一旦存在，每次启动都会以它为准。界面上对应该字段会标注「由 FT_… 固定」，改了也只生效到下次重启。
 
 | 环境变量 | 默认值 | 说明 |
 |---|---|---|
@@ -155,68 +174,64 @@ docker run -d --name fluxtorrent \
 | `FT_AUTH_SESSION_HOURS` | `168` | 网页登录有效期（小时），默认 7 天 |
 | `FT_ACCESS_RESET` | _（空）_ | 填 `1` 启动时关闭严格模式并清空允许的网段，用于把自己锁在外面时救急 |
 | `FT_CONFIG_DIR` | `/config` | 数据库所在目录 |
+| `FT_TSNX_PREFETCH` | _（空）_ | 填 `1` 开启预取模式，未完成任务返回「未就绪」，让 TSNX 跳过队列项。见[批量预取](#批量预取) |
+| `FT_HTTP_LOG` | _（空）_ | 填 `1` 后把每个 HTTP 请求打进日志，排查安装问题时用 |
 
-对本程序来说，磁盘是唯一的落脚点：任务提交时就被钉死在磁盘存储上，即使 `FT_CACHE_MODE` 是 `ram`，
-游戏也会完整落在 `FT_CACHE_PATH` 下。把 `FT_CACHE_MODE` 设成 `disk` 只是让界面里的默认模式保持一致。
+磁盘是这套东西唯一的落脚点：任务提交时就被钉死在磁盘存储上，即使 `FT_CACHE_MODE` 是 `ram`，游戏也会完整落在 `FT_CACHE_PATH` 下。把 `FT_CACHE_MODE` 设成 `disk` 只是让界面里的默认模式保持一致。
 
 ## 任务规则
 
 任务台账是这套东西的核心，规则如下：
 
 - **提交即入账。** 磁力链接、种子地址、BT 哈希都一样，先写台账再干活，进程挂了也不丢。
-- **提交和重试立刻返回。** 拿不到元数据、暂时没有 peer 也不算失败，状态显示「等待资源」，
-  留在后台一直找源，资源一出现就自动开始下载。
+- **提交和重试立刻返回。** 拿不到元数据、暂时没有 peer 也不算失败，状态显示「等待资源」，留在后台一直找源，资源一出现就自动开始下载。
 - **永远不放弃。** 失败的任务会自动重试，间隔从 1 分钟起逐步拉长，最长 10 分钟一次，没有次数上限。
 - **断线不作数。** 客户端断开、`drop` / `rem`、空闲回收、活跃种子数上限，都停不掉一个运行中的任务。
 - **重启接着跑。** 进程重启后进行中的任务自动续跑，已经完成的任务重新挂回客户端，随时可读。
 - **重复提交幂等。** 同一个种子再提交一次：还在跑就继续跑，已完成就直接由台账应答，失败就重试。
-- **只有网页取消才停。** 在任务页点取消，任务停下，记录保留为「已取消」；
-  想彻底抹掉，得点「删除记录」。
+- **只有网页取消才停。** 在任务页点取消，任务停下，记录保留为「已取消」；想彻底抹掉，得点「删除记录」。
 - **完成即保留。** 下载完的文件留在磁盘上，磁盘清理会跳过已完成任务的内容，不会自动删掉你的游戏。
-- **完成前先验完整性。** 每次重复提交前会核对磁盘上的文件大小（容差 1%），
-  缺斤少两就放弃「已完成」的旧结论，重新下载，免得 TSNX 装到一半失败。
+- **完成前先验完整性。** 每次重复提交前会核对磁盘上的文件大小（容差 1%），缺斤少两就放弃「已完成」的旧结论，重新下载，免得 TSNX 装到一半失败。
 - **可以手动置顶。** 同时有多个任务时，把想先下完的那个置顶，它会优先拿带宽。
 - **卡住会自救。** 连续 10 分钟没有新数据，就断开现有 peer 并重新向 tracker announce，换一批人试试。
-- **元数据一到就存种子。** 拿到元数据后会自动把 `.torrent` 存到 `<缓存路径>/.torrents/<hash>.torrent`，
-  以后重新提交或排查问题都用得上。
+- **元数据一到就存种子。** 拿到元数据后会自动把 `.torrent` 存到 `<缓存路径>/.torrents/<hash>.torrent`，以后重新提交或排查问题都用得上。
 - **能看能查。** 任务页显示 peers 数、trackers 数和最后一次收到数据的时间，0% 的时候靠这三项判断原因。
 
 ## 导入已有文件
 
 已经用迅雷、qBittorrent 或其他客户端下过的游戏，可以放到缓存目录里复用，省一次下载。
 
-要求很简单，也严格：
+### 目录要求
 
-- **路径必须是 `/downloads/<种子里的 name>/...`。** 目录名要和种子里的根目录一字不差，
-  目录内部的层级、文件名、大小也要一致。
+- **路径必须是 `/downloads/<种子里的 name>/...`。** 目录名要和种子里的根目录一字不差，目录内部的层级、文件名、大小也要一致。
 - 单文件种子没有外层目录，直接把那个文件放在 `/downloads/<文件名>`。
-- 迅雷这类客户端会往目录里塞广告文件、改目录名、把子目录拍平。只要结构变了，就对不上种子，
-  程序只能当成没下过，重新下载。想复用就先手工整理成种子里的原样。
-- `thunder://` 是迅雷的私有封装，指向的内容和公开种子往往不是同一份，无法按 infohash 对应，
-  这类资源请重新用磁力链接提交。
 
-放好之后，在 TSNX 里重新点一次同一个游戏（或者用任务 API 提交同一份链接），
-程序会把种子里的分片和磁盘上的数据比对，对得上的直接算进进度，只补下对不上的部分。
+### 对不上会怎样
 
-需要说明的是：**目前没有「一键全量校验」的入口**，没法让程序先把整个目录完整扫一遍再告诉你结果。
-校验是在任务运行过程中按分片发生的，所以判断是否真的能复用，最直接的办法就是提交一次，看进度条是不是一上来就很高。
+- 迅雷这类客户端会往目录里塞广告文件、改目录名、把子目录拍平。只要结构变了，就对不上种子，程序只能当成没下过，重新下载。想复用就先手工整理成种子里的原样。
+- `thunder://` 是迅雷的私有封装，指向的内容和公开种子往往不是同一份，无法按 infohash 对应，这类资源请重新用磁力链接提交。
 
-## 批量预取：让 TSNX 一次把队列走完
+### 怎么校验
 
-TSNX 一次只提交一个下载，其余显示「准备中」，只有前一个结束后才提交下一个（它的队列策略写死在
-`queue_policy.h` 里）。如果你排了 10 个游戏，后面 9 个的磁力根本不会发到服务器。
+放好之后，在 TSNX 里重新点一次同一个游戏（或者用任务 API 提交同一份链接），程序会把种子里的分片和磁盘上的数据比对，对得上的直接算进进度，只补下对不上的部分。
 
-### 推荐做法：在 TSNX 里打开「跳过慢的程序」
+> 目前没有「一键全量校验」的入口，没法让程序先把整个目录完整扫一遍再告诉你结果。校验是在任务运行过程中按分片发生的，所以判断是否真的能复用，最直接的办法就是提交一次，看进度条是不是一上来就很高。
 
-TSNX 自带一个「跳过慢的程序」选项。开启后，它会把队列里的磁力依次提交一遍，遇到判定为「慢」的
-（对我们来说就是还没下完的）直接跳过、继续下一个，于是整队的链接很快就全部到达服务器，
-服务端并行建任务、后台下载。这条路径完全在 TSNX 侧完成，服务端不需要任何额外配置，是首选方案。
+## 批量预取
 
-### 备用做法：服务端预取开关
+TSNX 一次只提交一个下载，其余显示「准备中」，只有前一个结束后才提交下一个（它的队列策略写死在 `queue_policy.h` 里）。如果你排了 10 个游戏，后面 9 个的磁力根本不会发到服务器。
+
+### 推荐：在 TSNX 里打开「跳过慢的程序」
+
+TSNX 自带一个「跳过慢的程序」选项。开启后，它会把队列里的磁力依次提交一遍，遇到判定为「慢」的（对我们来说就是还没下完的）直接跳过、继续下一个，于是整队的链接很快就全部到达服务器，服务端并行建任务、后台下载。
+
+这条路径完全在 TSNX 侧完成，服务端不需要任何额外配置，是首选方案。
+
+### 备用：服务端预取开关
 
 如果 TSNX 版本里没有这个选项，或者你不想动它的设置，可以用服务端的 `FT_TSNX_PREFETCH` 开关绕过：
 
-```
+```bash
 FT_TSNX_PREFETCH=1
 ```
 
@@ -227,51 +242,91 @@ FT_TSNX_PREFETCH=1
 - 于是 10 个游戏的链接会在很短时间内全部进入服务器，后台并行下载；
 - 当某个任务**已经完成**，接口正常返回，TSNX 直接进入安装流程。
 
-用法：先把开关打开，在 TSNX 里把想下的游戏全部加进队列，等它把队列走空（它们会显示为失败，这是预期行为）。
-服务器下完后，在 TSNX 里对这些失败项点重试（或重新点下载），每一个都会命中「已完成」，秒进安装。
+用法：先把开关打开，在 TSNX 里把想下的游戏全部加进队列，等它把队列走空（它们会显示为失败，这是预期行为）。服务器下完后，在 TSNX 里对这些失败项点重试（或重新点下载），每一个都会命中「已完成」，秒进安装。
 
-注意两点：
+> 两点注意：
+>
+> - 这个开关只适合「批量预取」，日常单个下载时建议关掉，否则 TSNX 里所有任务都会显示失败；
+> - 失败项不会自动重试，需要你在 TSNX 里手动点一次——这是 TSNX 侧的行为，服务器无法替它点。
 
-- 这个开关只适合「批量预取」，日常单个下载时建议关掉，否则 TSNX 里所有任务都会显示失败；
-- 失败项不会自动重试，需要你在 TSNX 里手动点一次——这是 TSNX 侧的行为，服务器无法替它点。
+## 接口参考
+
+### TorrServer 兼容接口
+
+以下接口全部挂在同一个 HTTP 端口（默认 `7001`）上：
+
+| 方法 | 路径 | 用途 |
+|---|---|---|
+| GET | `/echo` | 版本探测，客户端用它判断对面是不是 TorrServer |
+| POST | `/torrents` | 控制端点：`add` / `list` / `get` / `rem` / `drop` / `set`。TSNX 用 `add` |
+| POST | `/settings` | `get` / `set` 设置，做尽力而为的字段映射 |
+| GET | `/stream/{name}?link={hash}&index={N}` | 按文件读取内容，支持 HTTP Range |
+| GET | `/stream?link={hash}&index={N}` | 同上，不带文件名 |
+| GET | `/play/{hash}/{index}` | 读取内容的快捷路径 |
+| GET | `/playlist` | 单个种子的 M3U 播放列表 |
+| GET | `/playlist/{name}` | 同上，带文件名 |
+| GET | `/playlistall/all.m3u` | 所有活动种子的 M3U 总表 |
+
+`index` **从 1 开始**，与 `/torrents` 返回的 `file_stats[].id` 一致，TSNX 正是拿这个 id 来请求 `/stream` 的。传 0 或非数字会被当作第一个文件处理。
+
+> 界面上的播放按钮已经去掉了，但 `/stream` 端点必须保留：TSNX 的安装过程就是靠它顺序读取文件的。
+
+### 任务 API
+
+本程序自己的任务接口也在同一个端口上：
+
+```http
+POST   /api/tasks                    { "link": "magnet:…", "source"?: … }
+GET    /api/tasks                    → 台账全部记录，按时间倒序
+GET    /api/tasks/{hash}             → 单条记录
+POST   /api/tasks/{hash}/retry       → 重试
+POST   /api/tasks/{hash}/cancel      → 停止任务，记录保留为「已取消」
+POST   /api/tasks/{hash}/priority    → {"priority":1|0} 手动置顶／取消置顶
+GET    /api/tasks/{hash}/torrent     → 已保存的 .torrent 文件
+DELETE /api/tasks/{hash}             → 忘记这条记录（?withFiles=true 连文件一起删）
+```
+
+带上 `FT_API_TOKEN` 时，请求头加 `Authorization: Bearer <token>`。
 
 ## 常见问题
 
-**任务一直 0%，怎么判断卡在哪？**
+### 任务一直 0%，怎么判断卡在哪？
 
 看任务页的三项：`peers`、`trackers`、最后数据时间。
 
-- `trackers` 是 0：这个种子没带 tracker，只能靠 DHT 找人，慢是正常的。可以在设置里打开「自动给公开种子加 Tracker」。
-- `peers` 是 0 且一直不动：没人连上，检查 `42069` 的 TCP + UDP 是否放行，或者资源本身太冷门。
-- `peers` 有，但最后数据时间很久不变：连接在但不给数据，等 10 分钟程序会自动断开并重新 announce。
+| 现象 | 判断 | 处理 |
+|---|---|---|
+| `trackers` 是 0 | 种子没带 tracker，只能靠 DHT 找人 | 慢是正常的，可在设置里打开「自动给公开种子加 Tracker」 |
+| `peers` 是 0 且一直不动 | 没人连上 | 检查 `42069` 的 TCP + UDP 是否放行，或资源本身太冷门 |
+| `peers` 有，最后数据时间很久不变 | 连接在但不给数据 | 等 10 分钟程序会自动断开并重新 announce |
 
-**做种时长是 0、分享率也是 0，正常吗？**
+### 做种时长是 0、分享率也是 0，正常吗？
 
-正常。任务的目的是把游戏下完并留住，不是刷分享率，所以这两项对任务没有意义。
-做种时长和分享率只对私有站点的自动做种、以及自己配的做种规则起作用。
+正常。任务的目的是把游戏下完并留住，不是刷分享率，所以这两项对任务没有意义。做种时长和分享率只对私有站点的自动做种、以及自己配的做种规则起作用。
 
-**Tracker 连不上 / 一直找不到 peer。**
+### Tracker 连不上 / 一直找不到 peer。
 
-BT 走的是 TCP 和 UDP，不经过系统里的 HTTP 代理。想让 BT 流量走代理，需要 TUN 模式或全局代理，
-把 UDP 也一起接管；只设 `HTTP_PROXY` 这类变量对 BT 没有任何作用。
+BT 走的是 TCP 和 UDP，不经过系统里的 HTTP 代理。想让 BT 流量走代理，需要 TUN 模式或全局代理，把 UDP 也一起接管；只设 `HTTP_PROXY` 这类变量对 BT 没有任何作用。
 
-**TSNX 点了安装却卡住，怎么查？**
+### TSNX 点了安装却卡住，怎么查？
 
 先看服务端日志：`docker logs -f fluxtorrent`。正常安装时能看到一连串 `/stream` 请求。
 
-- 完全没有 `/stream` 请求：请求没到服务端。检查 `torrserver_url`、防火墙、`7001` 端口映射。
-- 有请求但很快报错：确认任务状态是 `completed`，文件确实还在磁盘上。
-- 请求里的 `index` 看着不对：index 从 1 开始，对应 `/torrents` 返回的 `file_stats[].id`。
-- 需要更细的请求记录时，加环境变量 `FT_HTTP_LOG=1` 再重启，每个请求都会打进日志。
+| 现象 | 原因 | 处理 |
+|---|---|---|
+| 完全没有 `/stream` 请求 | 请求没到服务端 | 检查 `torrserver_url`、防火墙、`7001` 端口映射 |
+| 有请求但很快报错 | 任务状态或文件有问题 | 确认任务是 `completed`，文件确实还在磁盘上 |
+| 请求里的 `index` 不对 | 编号约定不符 | index 从 1 开始，对应 `/torrents` 的 `file_stats[].id` |
 
-**界面是什么语言？**
+需要更细的请求记录时，加环境变量 `FT_HTTP_LOG=1` 再重启，每个请求都会打进日志。
+
+### 界面是什么语言？
 
 默认简体中文。右上角可以切到英文或西班牙文，选择会被浏览器记住。
 
-**能不能当普通下载器用？**
+### 能不能当普通下载器用？
 
-可以，它就是个 TorrServer，磁力链接提交进来就会下。只是它没有做种刷数据的取向，
-下载完就停在那儿等人来装。
+可以，它就是个 TorrServer，磁力链接提交进来就会下。只是它没有做种刷数据的取向，下载完就停在那儿等人来装。
 
 ## 从源码构建
 
@@ -290,21 +345,14 @@ FT_CONFIG_DIR=./config FT_CACHE_MODE=disk FT_CACHE_PATH=./downloads ./fluxtorren
 
 也可以直接 `docker build -t fluxtorrent .`，多阶段构建：Node 构建界面 → Go 嵌入 → 精简的运行镜像。
 
-现成镜像：`ghcr.io/zhangshengsheng/fluxtorrent:latest`（linux/amd64 与 linux/arm64），
-由仓库的 GitHub Actions 在推送 `main` 时构建。
+现成镜像：`ghcr.io/zhangshengsheng/fluxtorrent:latest`（linux/amd64 与 linux/arm64），由仓库的 GitHub Actions 在推送 `main` 时构建。
 
 ## 许可证与免责声明
 
 本项目以 [Apache-2.0](LICENSE) 许可证发布，你可以按该许可证的条款使用、修改和再分发。
 
-它建立在前人的工作上：上游项目 [jodacame/FluxTorrent](https://github.com/jodacame/FluxTorrent)，
-Torrent 引擎 [anacrolix/torrent](https://github.com/anacrolix/torrent)，
-以及 TorrServer 接口的最初设计者 [YouROK/TorrServer](https://github.com/YouROK/TorrServer)。
-TSNX 由 [Langegen](https://github.com/Langegen/TorrentShopNX) 开发，与本项目没有隶属关系。
+它建立在前人的工作上：上游项目 [jodacame/FluxTorrent](https://github.com/jodacame/FluxTorrent)，Torrent 引擎 [anacrolix/torrent](https://github.com/anacrolix/torrent)，以及 TorrServer 接口的最初设计者 [YouROK/TorrServer](https://github.com/YouROK/TorrServer)。TSNX 由 [Langegen](https://github.com/Langegen/TorrentShopNX) 开发，与本项目没有隶属关系。
 
-本程序**本身不附带任何内容、Tracker、索引器或下载源**，只是一个把 BitTorrent 数据变成 HTTP 读取接口的服务。
-软件按「现状」提供，不附带任何明示或暗示的担保（完整条款见 [LICENSE](LICENSE)）。
-在法律允许的最大范围内，作者和贡献者不对使用本软件产生的任何后果负责。
+本程序**本身不附带任何内容、Tracker、索引器或下载源**，只是一个把 BitTorrent 数据变成 HTTP 读取接口的服务。软件按「现状」提供，不附带任何明示或暗示的担保（完整条款见 [LICENSE](LICENSE)）。在法律允许的最大范围内，作者和贡献者不对使用本软件产生的任何后果负责。
 
-**你对**通过它提交、下载、保存和分发的内容**负全部责任**，也有责任确保自己的用法符合所在地的法律法规，
-以及你所连接的 Tracker 或网络的规则。请只把它用于你有权下载和安装的内容。
+**你对**通过它提交、下载、保存和分发的内容**负全部责任**，也有责任确保自己的用法符合所在地的法律法规，以及你所连接的 Tracker 或网络的规则。请只把它用于你有权下载和安装的内容。
