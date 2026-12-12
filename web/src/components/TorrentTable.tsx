@@ -1,4 +1,5 @@
-import { Waves, Recycle, Play, Link2, Pause, Trash2, Eye, Lock, MoreVertical } from "lucide-react";
+import { useMemo, useState } from "react";
+import { Waves, Recycle, Play, Link2, Pause, Trash2, Eye, Lock, MoreVertical, ArrowUp, ArrowDown, ArrowUpDown } from "lucide-react";
 import { type TorrentInfo } from "@/api";
 import { fmtMins, fmtSize, fmtSpeed, friendlyAgent, hostOf, shortName, stateView } from "@/util";
 import { useI18n } from "@/i18n";
@@ -120,6 +121,37 @@ interface RowActions {
   onDelete: (t: TorrentInfo, withFiles?: boolean) => void;
 }
 
+// SortHead renders a column label that cycles ascending → descending → default
+// (newest first) when clicked, so the library order is always explicit.
+type SortKey = "added" | "name" | "size" | "progress";
+
+function SortHead({
+  label,
+  active,
+  dir,
+  onClick,
+}: {
+  label: string;
+  active: boolean;
+  dir: 1 | -1;
+  onClick: () => void;
+}) {
+  const Icon = active ? (dir === 1 ? ArrowUp : ArrowDown) : ArrowUpDown;
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={cn(
+        "inline-flex items-center gap-1 whitespace-nowrap transition-colors hover:text-foreground",
+        active ? "text-foreground" : "text-muted-foreground"
+      )}
+    >
+      {label}
+      <Icon className={cn("size-3", active ? "opacity-90" : "opacity-40")} />
+    </button>
+  );
+}
+
 export function TorrentTable({
   torrents,
   selected,
@@ -133,6 +165,29 @@ export function TorrentTable({
   compact?: boolean;
 } & RowActions) {
   const { t } = useI18n();
+  const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: "added", dir: -1 });
+
+  // Clicking a column sorts by it (ascending first); clicking again reverses it,
+  // and a third click returns to the default "newest added first" order.
+  function cycle(key: Exclude<SortKey, "added">) {
+    setSort((s) =>
+      s.key !== key ? { key, dir: 1 } : s.dir === 1 ? { key, dir: -1 } : { key: "added", dir: -1 }
+    );
+  }
+
+  const sorted = useMemo(() => {
+    const list = [...torrents];
+    const { key, dir } = sort;
+    list.sort((a, b) => {
+      if (key === "name") {
+        return dir * a.name.localeCompare(b.name, "zh-Hans-CN", { numeric: true, sensitivity: "base" });
+      }
+      if (key === "size") return dir * (a.sizeBytes - b.sizeBytes);
+      if (key === "progress") return dir * (a.stats.progress - b.stats.progress);
+      return dir * (a.addedAt - b.addedAt);
+    });
+    return list;
+  }, [torrents, sort]);
 
   if (torrents.length === 0) {
     return (
@@ -146,7 +201,7 @@ export function TorrentTable({
     return (
       <ScrollArea className="h-full">
         <div className="flex flex-col gap-2 p-2">
-          {torrents.map((x) => (
+          {sorted.map((x) => (
             <TorrentCard
               key={x.hash}
               x={x}
@@ -165,10 +220,31 @@ export function TorrentTable({
       <Table className="text-[13px]">
         <TableHeader className="sticky top-0 z-10 bg-card">
           <TableRow className="hover:bg-transparent">
-            <TableHead className="w-[26%] min-w-[200px]">{t("col.name")}</TableHead>
+            <TableHead className="w-[26%] min-w-[200px]">
+              <SortHead
+                label={t("col.name")}
+                active={sort.key === "name"}
+                dir={sort.dir}
+                onClick={() => cycle("name")}
+              />
+            </TableHead>
             <TableHead className="w-[120px]">{t("col.mode")}</TableHead>
-            <TableHead className="hidden w-[150px] xl:table-cell">{t("col.progress")}</TableHead>
-            <TableHead className="text-right">{t("col.size")}</TableHead>
+            <TableHead className="hidden w-[150px] xl:table-cell">
+              <SortHead
+                label={t("col.progress")}
+                active={sort.key === "progress"}
+                dir={sort.dir}
+                onClick={() => cycle("progress")}
+              />
+            </TableHead>
+            <TableHead className="text-right">
+              <SortHead
+                label={t("col.size")}
+                active={sort.key === "size"}
+                dir={sort.dir}
+                onClick={() => cycle("size")}
+              />
+            </TableHead>
             <TableHead className="hidden text-right sm:table-cell">{t("col.down")}</TableHead>
             <TableHead className="hidden text-right sm:table-cell">{t("col.up")}</TableHead>
             <TableHead className="hidden text-right lg:table-cell">{t("col.shared")}</TableHead>
@@ -178,7 +254,7 @@ export function TorrentTable({
           </TableRow>
         </TableHeader>
         <TableBody>
-          {torrents.map((x) => {
+          {sorted.map((x) => {
             const sv = stateView(x.stats.state);
             const pct = Math.round(x.stats.progress * 100);
             const left = seedLeft(x);
