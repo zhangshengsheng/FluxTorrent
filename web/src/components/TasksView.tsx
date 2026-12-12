@@ -6,7 +6,16 @@ import { useI18n } from "@/i18n";
 import { useConfirm } from "@/components/ConfirmDialog";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { fmtSize, shortName } from "@/util";
+import { copyText, fmtSize, shortName } from "@/util";
+
+// linkKind names what a task was submitted with: a magnet, a .torrent URL, a
+// bare BT infohash, or something else entirely (TorrServer / API callers).
+function linkKind(link: string): "magnet" | "url" | "hash" | "other" {
+  if (/^magnet:/i.test(link)) return "magnet";
+  if (/^https?:\/\//i.test(link)) return "url";
+  if (/^[0-9a-f]{40}$/i.test(link)) return "hash";
+  return link ? "other" : "hash";
+}
 
 // TasksView shows the durable network-task ledger: what was submitted, whether
 // it is still running, and what already finished. The server keeps a task going
@@ -106,15 +115,13 @@ export function TasksView() {
     if (file) window.open(api.streamUrl(task.hash, file.index), "_blank");
   };
 
-  // Copy the link exactly as it was submitted (magnet keeps its trackers, which
-  // the bare infohash in the ledger does not).
+  // Copy whatever the task was submitted with. copyText falls back to the legacy
+  // textarea path, because navigator.clipboard does not exist on plain-HTTP LAN
+  // deployments — the reason "copy" used to fail there.
   const copyLink = async (task: TaskRecord) => {
-    try {
-      await navigator.clipboard.writeText(task.link);
-      toast.success(t("tasks.copied"));
-    } catch {
-      toast.error(t("toast.copyFailed"));
-    }
+    const value = task.link || task.hash;
+    if (await copyText(value)) toast.success(t("tasks.copied"));
+    else toast.error(t("tasks.copyFailed"));
   };
 
   return (
@@ -160,7 +167,12 @@ export function TasksView() {
                         <div className="truncate font-medium" title={task.name || task.link}>
                           {shortName(task.name || task.link)}
                         </div>
-                        <div className="truncate font-mono text-[11px] text-muted-foreground">{task.hash}</div>
+                        <div className="flex items-center gap-1.5 truncate text-[11px] text-muted-foreground">
+                          <span className="shrink-0 rounded border border-border px-1 text-[10px] leading-4">
+                            {t(`tasks.link.${linkKind(task.link || task.hash)}`)}
+                          </span>
+                          <span className="truncate font-mono">{task.hash}</span>
+                        </div>
                         {task.error ? (
                           <div className="truncate text-[11px] text-destructive">{task.error}</div>
                         ) : null}
@@ -193,17 +205,15 @@ export function TasksView() {
                       </td>
                       <td className="whitespace-nowrap px-3 py-2 text-right">
                         <div className="inline-flex items-center gap-1">
-                          {task.link && !/^[0-9a-f]{40}$/i.test(task.link) ? (
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              className="size-7"
-                              title={t("tasks.copyLink")}
-                              onClick={() => copyLink(task)}
-                            >
-                              <Copy className="size-3.5" />
-                            </Button>
-                          ) : null}
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="size-7"
+                            title={t(`tasks.copy.${linkKind(task.link || task.hash)}`)}
+                            onClick={() => copyLink(task)}
+                          >
+                            <Copy className="size-3.5" />
+                          </Button>
                           {(task.state === "completed" || task.state === "running") &&
                           (task.files?.length ?? 0) > 0 ? (
                             <Button variant="ghost" size="icon" className="size-7" title={t("tasks.play")} onClick={() => play(task)}>
