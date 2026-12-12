@@ -13,7 +13,7 @@ APIs your clients already speak** (TorrServer, Stremio, torrent2http).
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 [![Go](https://img.shields.io/badge/Go-1.23-00ADD8?logo=go)](https://go.dev)
 [![Docker](https://img.shields.io/badge/Docker-ready-2496ED?logo=docker)](#-quick-start-docker-recommended)
-[![Sponsor](https://img.shields.io/badge/Sponsor-❤-ec4899)](https://github.com/sponsors/jodacame)
+[![Issues](https://img.shields.io/badge/issues-welcome-3fb950)](https://github.com/zhangshengsheng/FluxTorrent/issues)
 
 ![FluxTorrent — quick tour](docs/screenshots/demo.gif)
 
@@ -168,7 +168,7 @@ docker run -d --name fluxtorrent \
   -v "$PWD/config:/config" \
   -v "$PWD/downloads:/downloads" \
   --restart unless-stopped \
-  ghcr.io/jodacame/fluxtorrent:latest
+  ghcr.io/zhangshengsheng/fluxtorrent:latest
 ```
 
 Open **http://localhost:7001**, paste a magnet link, press play. Point any player at
@@ -179,7 +179,7 @@ Open **http://localhost:7001**, paste a magnet link, press play. Point any playe
 ```yaml
 services:
   fluxtorrent:
-    image: ghcr.io/jodacame/fluxtorrent:latest   # or build: .
+    image: ghcr.io/zhangshengsheng/fluxtorrent:latest   # or build: .
     container_name: fluxtorrent
     ports:
       - "7001:7001"        # API + UI + stream (bound 0.0.0.0)
@@ -518,7 +518,9 @@ persistence · Docker.
 Contributions, issues and translations are welcome! New languages are a single file under
 `web/src/i18n/locales/`. Open an issue to discuss larger changes first.
 
-If FluxTorrent is useful to you, consider **[sponsoring](https://github.com/sponsors/jodacame)** ❤ — it helps keep the project maintained.
+If FluxTorrent is useful to you, open an **[issue](https://github.com/zhangshengsheng/FluxTorrent/issues)**
+or send a pull request. The upstream project is maintained by
+[jodacame](https://github.com/jodacame/FluxTorrent); this fork is where the changes here live.
 
 ## Security
 

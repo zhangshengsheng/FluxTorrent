@@ -3,7 +3,7 @@ name: Publish Docker image
 # Builds the multi-stage Docker image and publishes it to GitHub Container
 # Registry (ghcr.io) automatically on every push to main and on version tags.
 # The image lands at ghcr.io/<owner>/<repo> (lowercased), e.g.
-# ghcr.io/jodacame/fluxtorrent:latest.
+# ghcr.io/zhangshengsheng/fluxtorrent:latest.
 
 on:
   push:

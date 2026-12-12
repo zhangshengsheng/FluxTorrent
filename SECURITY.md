@@ -6,7 +6,7 @@ Please **do not** open a public issue for security problems.
 
 Instead, use GitHub's private vulnerability reporting:
 **Security → Report a vulnerability** on the repository
-([github.com/jodacame/fluxtorrent/security/advisories/new](https://github.com/jodacame/fluxtorrent/security/advisories/new)).
+([github.com/zhangshengsheng/FluxTorrent/security/advisories/new](https://github.com/zhangshengsheng/FluxTorrent/security/advisories/new)).
 
 We'll acknowledge your report as soon as possible and work with you on a fix and
 a coordinated disclosure. Thank you for helping keep users safe.
@@ -14,7 +14,7 @@ a coordinated disclosure. Thank you for helping keep users safe.
 ## Supported versions
 
 FluxTorrent is pre-1.0 — security fixes land on `main` and the latest released
-image (`ghcr.io/jodacame/fluxtorrent:latest`). Please test against the latest
+image (`ghcr.io/zhangshengsheng/fluxtorrent:latest`). Please test against the latest
 version before reporting.
 
 ## Security model — read this before exposing it

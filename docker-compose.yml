@@ -1,6 +1,6 @@
 services:
   fluxtorrent:
-    image: ghcr.io/jodacame/fluxtorrent:latest
+    image: ghcr.io/zhangshengsheng/fluxtorrent:latest
     # Building from source instead of pulling the published image? Uncomment
     # the line below and run `docker compose up -d --build`.
     # build: .

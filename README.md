@@ -11,7 +11,7 @@
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 [![Go](https://img.shields.io/badge/Go-1.27-00ADD8?logo=go)](https://go.dev)
 [![Docker](https://img.shields.io/badge/Docker-ready-2496ED?logo=docker)](#快速开始docker-推荐)
-[![Sponsor](https://img.shields.io/badge/Sponsor-❤-ec4899)](https://github.com/sponsors/jodacame)
+[![Issues](https://img.shields.io/badge/issues-welcome-3fb950)](https://github.com/zhangshengsheng/FluxTorrent/issues)
 
 ![FluxTorrent — 快速预览](docs/screenshots/demo.gif)
 
@@ -475,7 +475,8 @@ TypeScript + [shadcn/ui](https://ui.shadcn.com) 界面，经 `go:embed` 嵌入 �
 欢迎贡献代码、提 Issue，也欢迎帮忙翻译！新增语言只要在 `web/src/i18n/locales/` 下加一个文件。
 改动较大的话，请先开 Issue 讨论一下。
 
-如果 FluxTorrent 帮到了你，可以考虑**[赞助](https://github.com/sponsors/jodacame)** ❤——项目就能持续维护下去。
+如果 FluxTorrent 帮到了你，欢迎到 **[Issues](https://github.com/zhangshengsheng/FluxTorrent/issues)** 反馈问题、提 PR，
+或者把实际使用中的坑写出来。上游项目由 [jodacame](https://github.com/jodacame/FluxTorrent) 维护，这个分支的改动都以本仓库为准。
 
 ## 安全
 

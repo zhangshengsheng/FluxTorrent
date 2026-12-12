@@ -4,7 +4,7 @@ kit: 2
 title: Architecture
 status: active
 summary: One Go process: anacrolix torrent engine façade, bbolt settings store and an HTTP layer with native, compat and UI routes.
-owner: jodacame
+owner: zhangshengsheng
 updated: 2026-12-10
 scope: whole project
 paths: cmd/**, internal/**, embed.go, web/src/**

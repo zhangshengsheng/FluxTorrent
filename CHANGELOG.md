@@ -93,9 +93,9 @@ change in behaviour until you turn something on.
 
 ## Earlier versions
 
-See the [GitHub releases](https://github.com/jodacame/FluxTorrent/releases)
+See the [GitHub releases](https://github.com/zhangshengsheng/FluxTorrent/releases)
 for v0.3.0 and before.
 
-[Unreleased]: https://github.com/jodacame/FluxTorrent/compare/v0.4.1...HEAD
-[0.4.1]: https://github.com/jodacame/FluxTorrent/compare/v0.4.0...v0.4.1
-[0.4.0]: https://github.com/jodacame/FluxTorrent/compare/v0.3.0...v0.4.0
+[Unreleased]: https://github.com/zhangshengsheng/FluxTorrent/compare/v0.4.1...HEAD
+[0.4.1]: https://github.com/zhangshengsheng/FluxTorrent/compare/v0.4.0...v0.4.1
+[0.4.0]: https://github.com/zhangshengsheng/FluxTorrent/compare/v0.3.0...v0.4.0
