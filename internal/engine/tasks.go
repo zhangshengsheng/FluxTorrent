@@ -34,6 +34,16 @@ const taskTickInterval = 3 * time.Second
 // put back to work (never faster, so a dead swarm cannot spin).
 const taskReattachInterval = 30 * time.Second
 
+// Failed tasks retry themselves a few times before staying failed (a manual
+// retry from the UI always works and does not wait for the interval).
+const (
+	taskRetryInterval = 60 * time.Second
+	taskMaxAttempts   = 6
+	// taskMetadataTimeout is how long one submission may wait for metadata. Tasks
+	// are less time-sensitive than a player, so this is longer than the API's.
+	taskMetadataTimeout = 180 * time.Second
+)
+
 // startTaskWatcher launches the periodic ledger/progress loop.
 func (e *Engine) startTaskWatcher() {
 	go func() {
@@ -61,6 +71,14 @@ func (e *Engine) trackTasks() {
 	e.mu.Unlock()
 
 	for _, rec := range recs {
+		if rec.State == config.TaskFailed {
+			// A failed task picks itself up again (bounded): a metadata timeout or a
+			// swarm that was briefly unreachable must not end a submission silently.
+			if rec.Link != "" && rec.Attempts < taskMaxAttempts {
+				e.scheduleRetry(rec)
+			}
+			continue
+		}
 		if rec.State != config.TaskRunning {
 			continue
 		}
@@ -286,6 +304,31 @@ func (e *Engine) scheduleReattach(rec config.TaskRecord) {
 	e.mu.Unlock()
 	log.Printf("task: %s lost its session — re-attaching", shortHash(rec.Hash))
 	e.ensureActive(rec)
+}
+
+// scheduleRetry re-submits a failed task, at most once per interval and only
+// while it still has attempts left. Used by the ledger loop so a transient
+// metadata timeout heals on its own.
+func (e *Engine) scheduleRetry(rec config.TaskRecord) {
+	now := time.Now()
+	e.mu.Lock()
+	if e.taskRetry == nil {
+		e.taskRetry = map[string]time.Time{}
+	}
+	if next, ok := e.taskRetry[rec.Hash]; ok && now.Before(next) {
+		e.mu.Unlock()
+		return
+	}
+	e.taskRetry[rec.Hash] = now.Add(taskRetryInterval)
+	e.mu.Unlock()
+	log.Printf("task: %s retrying (attempt %d/%d)", shortHash(rec.Hash), rec.Attempts+1, taskMaxAttempts)
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), taskMetadataTimeout)
+		defer cancel()
+		if _, _, err := e.SubmitTask(ctx, rec.Link, rec.Source); err != nil {
+			log.Printf("task: retry %s failed: %v", shortHash(rec.Hash), err)
+		}
+	}()
 }
 
 // CancelTask stops a running task and keeps its ledger entry as history: only an
