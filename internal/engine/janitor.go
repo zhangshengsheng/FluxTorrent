@@ -187,6 +187,7 @@ func (e *Engine) evictDiskEntry(d diskEntry) bool {
 	}
 	if d.hash != "" {
 		_ = e.store.DeleteTorrent(d.hash)
+		e.markTaskDataGone(d.hash)
 	}
 	return true
 }
@@ -291,6 +292,7 @@ func (e *Engine) deleteRecordFiles(r config.TorrentRecord) int64 {
 		return 0
 	}
 	_ = e.store.DeleteTorrent(r.Hash) // files gone → drop the record
+	e.markTaskDataGone(r.Hash)
 	return size
 }
 

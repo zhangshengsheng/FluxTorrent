@@ -449,6 +449,25 @@ func (e *Engine) RetryTask(ctx context.Context, hash, source string) (*config.Ta
 	return &out, nil
 }
 
+// markTaskDataGone is called when the disk janitor deletes a torrent's files. A
+// completed task whose data is gone must not keep answering "completed": TSNX
+// would try to install files that no longer exist. It drops back to failed, so
+// the next submission downloads it again instead of trusting a stale ledger.
+func (e *Engine) markTaskDataGone(hash string) {
+	rec, ok := e.store.GetTask(strings.ToLower(hash))
+	if !ok || rec.State != config.TaskCompleted {
+		return
+	}
+	rec.State = config.TaskFailed
+	rec.Progress = 0
+	rec.Files = nil
+	rec.SizeB = 0
+	rec.Error = "files were removed by the disk cache janitor"
+	rec.UpdatedAt = time.Now().Unix()
+	_ = e.store.SaveTask(rec)
+	log.Printf("task: %s data evicted — the next submission downloads it again", shortHash(hash))
+}
+
 // ResumeTasks re-adds running tasks on startup so a restart never loses work.
 func (e *Engine) ResumeTasks(ctx context.Context) {
 	recs, err := e.store.Tasks()
