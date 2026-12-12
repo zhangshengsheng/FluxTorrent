@@ -734,6 +734,14 @@ func (e *Engine) ResumeTasks(ctx context.Context) {
 		return
 	}
 	for _, r := range recs {
+		if r.State == config.TaskCompleted {
+			// A finished game is kept on disk, so put it back in the client on
+			// startup: it shows up in the library (and the sharing filter) right
+			// away and is instantly playable, instead of only waking up the next
+			// time the same link is submitted.
+			e.ensureActive(r)
+			continue
+		}
 		if r.State != config.TaskRunning {
 			continue
 		}
