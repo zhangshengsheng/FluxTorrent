@@ -2,143 +2,135 @@
 
 # ◖ FluxTorrent
 
-**A simple, efficient, self-hosted torrent → HTTP streaming bridge with a web UI.**
+**简体中文** · [English](README.en.md)
 
-Turn a magnet/infohash into a seekable HTTP stream on demand for any media player
-(mpv, VLC, Infuse…) — focused, modern, **private-tracker friendly**, and **compatible with the
-APIs your clients already speak** (TorrServer, Stremio, torrent2http).
+**简洁高效的自托管 BitTorrent → HTTP 流媒体桥接服务，自带 Web 界面。**
+
+按需把磁力链接／infohash 变成可拖动进度的 HTTP 流，任何播放器（mpv、VLC、Infuse…）都能直接播——
+专注、现代、**对私有站点友好**，并且**兼容客户端已经在用的那些 API**（TorrServer、Stremio、torrent2http）。
 
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 [![Go](https://img.shields.io/badge/Go-1.23-00ADD8?logo=go)](https://go.dev)
-[![Docker](https://img.shields.io/badge/Docker-ready-2496ED?logo=docker)](#-quick-start-docker-recommended)
+[![Docker](https://img.shields.io/badge/Docker-ready-2496ED?logo=docker)](#快速开始docker-推荐)
 [![Sponsor](https://img.shields.io/badge/Sponsor-❤-ec4899)](https://github.com/sponsors/jodacame)
 
-![FluxTorrent — quick tour](docs/screenshots/demo.gif)
+![FluxTorrent — 快速预览](docs/screenshots/demo.gif)
 
-<sub>Demo library uses Creative-Commons films (Blender open movies).</sub>
+<sub>演示片库均为知识共享授权影片（Blender 开源电影）。</sub>
 
 </div>
 
 ---
 
-## Table of contents
+## 目录
 
-- [What is it?](#what-is-it)
-- [Private-first](#-private-first)
-- [Features](#features)
-- [How it compares](#how-it-compares)
-- [Quick start (Docker)](#-quick-start-docker-recommended)
-- [Configuration](#configuration)
-- [Per-source rules](#per-source-rules)
-- [Compatibility](#compatibility)
+- [这是什么](#这是什么)
+- [私有站点优先](#私有站点优先)
+- [功能特性](#功能特性)
+- [与其他方案对比](#与其他方案对比)
+- [快速开始（Docker 推荐）](#快速开始docker-推荐)
+- [配置说明](#配置说明)
+- [按来源规则](#按来源规则)
+- [兼容性](#兼容性)
 - [API](#api)
-- [Building from source](#building-from-source)
-- [Tech stack](#tech-stack)
-- [Roadmap](#roadmap)
-- [Contributing](#contributing)
-- [Security](#security)
-- [License](#license)
-- [Disclaimer](#disclaimer)
-- [Built with AI](#built-with-ai)
+- [任务台账](#任务台账)
+- [最近更新](#最近更新)
+- [从源码构建](#从源码构建)
+- [技术栈](#技术栈)
+- [路线图](#路线图)
+- [参与贡献](#参与贡献)
+- [安全](#安全)
+- [许可证](#许可证)
+- [免责声明](#免责声明)
+- [由 AI 构建](#由-ai-构建)
 
 ---
 
-## What is it?
+## 这是什么
 
-FluxTorrent does exactly one job and does it well: it turns a **torrent into a seekable
-HTTP URL on demand**, with smart piece prioritization so playback starts fast and seeking
-doesn't stall. It's a *thin streaming engine*, not a download manager.
+FluxTorrent 只做一件事，并把它做好：**把种子按需变成一个可拖动进度的 HTTP 地址**，配合分片优先级策略，
+让起播更快、拖动不卡。它是一个*轻量流媒体引擎*，不是下载管理器。
 
-You paste a magnet link, FluxTorrent fetches just the pieces your player needs (around the
-current playback position), and exposes a standard **HTTP Range** endpoint any video player
-understands. Bounded memory, smart seeding, per-source rules, and a clean web UI round it out.
+你贴一个磁力链接，FluxTorrent 只抓播放器当前需要的那部分分片（大概当前位置前后），
+并暴露标准的 **HTTP Range** 接口，任何视频播放器都认识。此外还有内存上限、智能做种、按来源规则和一整套干净的 Web 界面。
 
-**Design goals:** robust, efficient, single-purpose, simple. Every feature serves streaming
-playback, on principles that keep a small always-on box happy: idempotent start (a torrent is
-either active or fully gone — never a stuck *"finding peers… 0/0"* zombie), a **bounded RAM
-ring buffer** so memory stays predictable, drop-after-playback so torrents don't pile up, and a
-no-peers timeout that fails fast instead of hanging.
+**设计目标：**稳定、高效、单一职责、简单。每个功能都服务于流式播放，并遵循让一台小机器长期在线也不难受的原则：
+启动幂等（种子要么活着、要么彻底消失，绝不会卡在 *"正在找 peer… 0/0"* 的僵尸状态）、
+**有界的 RAM 环形缓冲**让内存可预期、播放结束自动释放避免堆积、无 peer 超时快速失败而不是一直挂着。
 
-It stands on the shoulders of the projects that defined this space —
-**[TorrServer](https://github.com/YouROK/TorrServer)**, **[Stremio](https://www.stremio.com/)**
-and **torrent2http** — and stays **API-compatible** with them so it fits the clients people
-already use.
+它站在定义了这片领域的几个项目肩上——
+**[TorrServer](https://github.com/YouROK/TorrServer)**、**[Stremio](https://www.stremio.com/)**
+和 **torrent2http**——并保持与它们**API 兼容**，因此人们已经在用的客户端可以直接接过来。
 
-## 🔒 Private-first
+## 私有站点优先
 
-Most torrent streamers treat private trackers as an afterthought. FluxTorrent is built to be a
-**good citizen on private trackers** out of the box:
+大多数种子串流工具都把私有站（PT）当成顺便支持一下。FluxTorrent 从一开始就立志做
+**私有站点的好公民**：
 
-- **Auto-detects private torrents** (the BEP27 `private` flag) — no per-tracker setup needed.
-- **Smart seeding to satisfy ratio/time** — automatically seeds a private torrent until it
-  reaches your target **ratio _or_ seed time** (whichever first), then releases it. This is the
-  classic hit-and-run rule, handled for you. Progress is persisted, so seeding survives restarts.
-- **Forces disk storage** for private torrents (you can't seed what RAM discards) and downloads
-  the full content so there's something to share.
-- **No leaks** — private torrents never use DHT/PEX/LSD (enforced by the protocol), and you can
-  **force header encryption** to get past torrent-blocking ISPs.
-- **Per-source rules** can fine-tune any source further (seed targets, storage mode, connection
-  caps), useful when a private tracker has specific requirements.
+- **自动识别私有种子**（BEP27 的 `private` 标记）——不需要按站点配置。
+- **智能做种，满足分享率／时长**——私有种子会一直做种，直到达到你设定的**分享率 _或_ 做种时长**
+  （先到者为准）才释放。这就是经典的 HR（hit-and-run）规则，程序替你处理。进度会持久化，重启后继续做种。
+- **强制使用磁盘存储**（RAM 会丢弃分片，没法做种），并下载完整内容，这样才有东西可分享。
+- **不泄漏**——私有种子绝不使用 DHT/PEX/LSD（协议层面强制），你也可以**强制开启头加密**来绕过运营商的种子封锁。
+- **按来源规则**可以进一步微调任意来源（做种目标、存储模式、连接数上限），方便应对私有站的特殊要求。
 
-It's all configurable (or off) in **Settings → Private trackers**.
+这些都可以在 **设置 → 私有站点** 里调整（或关掉）。
 
-## Features
+## 功能特性
 
-- 🎬 **Instant streaming** — magnet/infohash → seekable HTTP (`206 Partial Content`), fast start, smooth seeks.
-- 🧠 **Bounded cache** — pure **RAM** (memory-capped ring buffer) or **disk** (configurable path).
-- 🔒 **Private-tracker smart seeding** — auto-detect + seed to ratio/time, then drop. Survives restarts.
-- 🧭 **Per-source rules** — `reject` / `prefer` / `forceDisk` / `forceRam` / `keepSeed` (+ per-torrent connection cap), first match wins, editable in the UI.
-- 📦 **Compressed-release detection** — flags/rejects RAR/ZIP/split archives a player can't use.
-- 🔌 **Drop-in compatible** — speaks **TorrServer**, **Stremio** and **torrent2http** APIs, so existing clients just re-point. ([details](docs/COMPATIBILITY.md))
-- 🖥️ **Web UI** — sortable torrent table, resizable panels, detail tabs, live WebSocket stats, **dark theme**, **multi-language (es/en, extensible)**.
-- 👁️ **Full visibility** — mode (streaming vs sharing), rule target, source (seeders) and **which client is playing** (player + IP), at a glance.
-- 🚦 **Speed & network control** — global download/upload caps, connection limit, DHT/IPv6/µTP, header encryption, idle disconnect timeout, optional public trackers for public torrents (never kept on private ones).
-- 🪶 **Single binary, single container** — UI embedded via `go:embed`, ~25 MB image, ultra-light at idle, graceful shutdown.
+- 🎬 **即时串流**——磁力／infohash → 可拖动进度的 HTTP（`206 Partial Content`），起播快、拖动顺。
+- 🧠 **有界缓存**——纯 **RAM**（按内存上限的环形缓冲）或 **磁盘**（路径可配）。
+- 🔒 **私有站智能做种**——自动识别 + 按分享率／时长做种后释放，重启不丢进度。
+- 🧭 **按来源规则**——`reject` / `prefer` / `forceDisk` / `forceRam` / `keepSeed`（外加单种子连接数上限），先匹配者生效，可在界面里改。
+- 📦 **压缩包识别**——识别并拒绝播放器打不开的 RAR/ZIP/分卷包。
+- 🔌 **即插即用兼容**——实现了 **TorrServer**、**Stremio** 和 **torrent2http** 的 API，现有客户端改个地址就能用。（[细节](docs/COMPATIBILITY.md)）
+- 🖥️ **Web 界面**——可排序种子列表、可拖拽分栏、详情分页、WebSocket 实时状态、**深色主题**、**多语言（中文／英文／西班牙文，可扩展）**。
+- 👁️ **全程可见**——模式（串流还是做种）、规则命中目标、来源（做种者）以及**当前是哪个客户端在播**（播放器 + IP），一眼可见。
+- 🚦 **速度与网络控制**——全局上下行限速、连接数上限、DHT/IPv6/µTP、头加密、空闲断连超时、可选的公开种子（公开站自动加、私有站绝不加）。
+- 🪶 **单二进制、单容器**——界面用 `go:embed` 打进二进制，镜像约 25 MB，空闲资源占用极低，退出优雅。
 
 |  |  |
 |---|---|
-| ![Library](docs/screenshots/library.png) | ![Torrent details](docs/screenshots/detail.png) |
-| **Library** — streaming vs sharing at a glance | **Detail tabs** — files, sources, trackers, players |
-| ![Per-source rules editor](docs/screenshots/rules.png) | ![Settings](docs/screenshots/settings.png) |
-| **Per-source rules editor** | **Approachable settings** |
-| ![Trackers](docs/screenshots/trackers.png) | ![Responsive on mobile](docs/screenshots/mobile.png) |
-| **Trackers in use** (passkeys redacted) | **Responsive** — works on phones too |
+| ![媒体库](docs/screenshots/library.png) | ![种子详情](docs/screenshots/detail.png) |
+| **媒体库**——一眼分清串流与做种 | **详情分页**——文件、来源、Tracker、播放客户端 |
+| ![按来源规则编辑器](docs/screenshots/rules.png) | ![设置](docs/screenshots/settings.png) |
+| **按来源规则编辑器** | **易上手的设置页** |
+| ![Trackers](docs/screenshots/trackers.png) | ![手机端自适应](docs/screenshots/mobile.png) |
+| **正在使用的 Tracker**（passkey 已脱敏） | **自适应**——手机上也能用 |
 
-## How it compares
+## 与其他方案对比
 
-An honest look at where FluxTorrent fits. These are all good tools with different goals —
-FluxTorrent is a **focused single-purpose engine**, not a media center.
+客观看一下 FluxTorrent 的位置。下面这些都是不错的产品，只是目标不同——
+FluxTorrent 是**专注单一职责的引擎**，不是媒体中心。
 
-| | **FluxTorrent** | TorrServer | Stremio (server) | torrent2http / Peerflix |
+| | **FluxTorrent** | TorrServer | Stremio（server） | torrent2http / Peerflix |
 |---|:---:|:---:|:---:|:---:|
-| Primary focus | Torrent→HTTP **streaming engine** | Torrent→HTTP streaming server | Media center + streaming server | Minimal torrent→HTTP CLI |
-| Bounded RAM cache | ✅ ring buffer | ✅ | ⚠️ disk/temp | ❌ |
-| Disk mode + seeding | ✅ | ✅ | ✅ | partial |
-| **Private-tracker smart seeding** (ratio/time, auto) | ✅ | ❌ | ❌ | ❌ |
-| **Per-source rules** | ✅ | ❌ | ❌ | ❌ |
-| Modern web UI | ✅ | ⚠️ basic | ✅ (full app) | ❌ |
-| Speaks **other servers' APIs** | ✅ TorrServer · Stremio · torrent2http | — | — | — |
-| See the playing client (player + IP) | ✅ | ❌ | ❌ | ❌ |
-| Safe to expose (login, player key, network allow-list) | ✅ opt-in | ⚠️ basic auth | ❌ | ❌ |
-| Disk cap + automatic clean-up | ✅ | ⚠️ | ⚠️ | ❌ |
-| Transcoding | ❌ *(by design)* | ❌ | ✅ | ❌ |
-| Catalogs / indexers / addons | ❌ *(by design)* | ❌ | ✅ | ❌ |
-| Single binary / small container | ✅ ~25 MB | ✅ | ⚠️ bundled with app | ✅ |
-| Ecosystem & maturity | 🌱 young, tested with [real clients](docs/COMPATIBILITY.md#tested-apps) | 🏆 large, battle-tested | 🏆 huge | mature but niche |
+| 主要定位 | 种子 → HTTP **串流引擎** | 种子 → HTTP 串流服务 | 媒体中心 + 串流服务 | 极简种子 → HTTP 命令行工具 |
+| 有界 RAM 缓存 | ✅ 环形缓冲 | ✅ | ⚠️ 磁盘/临时文件 | ❌ |
+| 磁盘模式 + 做种 | ✅ | ✅ | ✅ | 部分支持 |
+| **私有站智能做种**（分享率／时长，自动） | ✅ | ❌ | ❌ | ❌ |
+| **按来源规则** | ✅ | ❌ | ❌ | ❌ |
+| 现代 Web 界面 | ✅ | ⚠️ 简陋 | ✅（完整 App） | ❌ |
+| 会说**别的服务端的 API** | ✅ TorrServer · Stremio · torrent2http | — | — | — |
+| 能看到正在播的客户端（播放器 + IP） | ✅ | ❌ | ❌ | ❌ |
+| 敢暴露到公网（登录、播放密钥、网段白名单） | ✅ 可选开启 | ⚠️ 基础认证 | ❌ | ❌ |
+| 磁盘上限 + 自动清理 | ✅ | ⚠️ | ⚠️ | ❌ |
+| 转码 | ❌ *（设计如此）* | ❌ | ✅ | ❌ |
+| 目录／索引器／插件 | ❌ *（设计如此）* | ❌ | ✅ | ❌ |
+| 单二进制／小容器 | ✅ 约 25 MB | ✅ | ⚠️ 与 App 打包在一起 | ✅ |
+| 生态与成熟度 | 🌱 年轻，已用[真实客户端](docs/COMPATIBILITY.md#tested-apps)验证 | 🏆 体量大，久经考验 | 🏆 很大 | 成熟但小众 |
 
-**Be honest with yourself about what you need:**
+**先想清楚自己要什么：**
 
-- Want a **full media center** with catalogs, addons and transcoding? → **Stremio**.
-- Want the **most battle-tested** option with the widest Android/Kodi client support and a big
-  community? → **TorrServer**.
-- Want a **focused, memory-bounded engine** that's a good citizen on **private trackers**, has
-  **per-source rules**, a clean UI, can be **safely exposed** behind a reverse proxy, and
-  **drops into clients built for the tools above** (Stremio, TorrServe, Lampa, add-ons like Moisa)?
-  → that's where **FluxTorrent** aims to shine. Its community is still smaller than TorrServer's
-  and a few TorrServer extras are not served (see [Tested apps](docs/COMPATIBILITY.md#tested-apps))
-  — that's the honest trade-off.
+- 想要**完整媒体中心**，有目录、插件和转码？→ 选 **Stremio**。
+- 想要**最久经考验**、Android/Kodi 客户端支持最广、社区最大的？→ 选 **TorrServer**。
+- 想要一个**专注、内存有界**的引擎，在**私有站**上是好公民，有**按来源规则**、干净的界面，
+  可以**安全地暴露**在反向代理后面，还能**直接塞进为上面那些工具写的客户端**（Stremio、TorrServe、Lampa，
+  以及 Moisa 之类的插件）？→ 这正是 **FluxTorrent** 想发力的地方。它的社区还比 TorrServer 小，
+  有少数 TorrServer 的扩展能力没有实现（见[已验证 App](docs/COMPATIBILITY.md#tested-apps)）——
+  这是诚实的取舍。
 
-## 🚀 Quick start (Docker, recommended)
+## 快速开始（Docker 推荐）
 
 ```bash
 docker run -d --name fluxtorrent \
@@ -147,31 +139,35 @@ docker run -d --name fluxtorrent \
   -v "$PWD/config:/config" \
   -v "$PWD/downloads:/downloads" \
   --restart unless-stopped \
-  ghcr.io/jodacame/fluxtorrent:latest
+  ghcr.io/zhangshengsheng/fluxtorrent:latest
 ```
 
-Open **http://localhost:7001**, paste a magnet link, press play. Point any player at
-`http://<host>:7001/stream/<hash>/<index>`.
+打开 **http://localhost:7001**，贴入磁力链接，点播放。任何播放器指向
+`http://<host>:7001/stream/<hash>/<index>` 即可。
 
-### docker-compose (with persistence)
+> 镜像由本仓库 GitHub Actions 自动构建（linux/amd64 + linux/arm64），推送到 `main` 即更新
+> `ghcr.io/zhangshengsheng/fluxtorrent:latest`。如果包是私有的，先到 GitHub Packages 里把它设为公开，
+> 或 `docker login ghcr.io` 后用 PAT 拉取。
+
+### docker-compose（带持久化）
 
 ```yaml
 services:
   fluxtorrent:
-    image: ghcr.io/jodacame/fluxtorrent:latest   # or build: .
+    image: ghcr.io/zhangshengsheng/fluxtorrent:latest   # 或 build: .
     container_name: fluxtorrent
     ports:
-      - "7001:7001"        # API + UI + stream (bound 0.0.0.0)
-      - "42069:42069"      # BitTorrent (optional, for incoming peers)
+      - "7001:7001"        # API + 界面 + 串流（绑定 0.0.0.0）
+      - "42069:42069"      # BitTorrent（可选，用于被动连入）
     volumes:
-      - ./config:/config         # ← settings, rules, seed/ratio state (bbolt db)
-      - ./downloads:/downloads   # ← downloaded files (disk-cache mode only)
+      - ./config:/config         # ← 设置、规则、做种/分享率状态（bbolt 数据库）
+      - ./downloads:/downloads   # ← 下载的文件（仅磁盘缓存模式）
     environment:
-      # FT_* variables win over the Settings screen at every start: set only what
-      # you want pinned. Cache mode (RAM or disk) is chosen in Settings → Storage.
+      # FT_* 变量每次启动都优先于界面设置：只设你想钉死的项。
+      # 缓存模式（RAM 还是磁盘）在 设置 → 存储 里选。
       - FT_CACHE_SIZE_MB=1024
-      - FT_AUTH_PASSWORD=        # set to require a UI login (empty = open)
-      - FT_API_TOKEN=            # optional bearer token for machine clients
+      - FT_AUTH_PASSWORD=        # 设置后会要求界面登录（留空 = 开放访问）
+      - FT_API_TOKEN=            # 可选，给机器客户端用的 Bearer 令牌
     restart: unless-stopped
 ```
 
@@ -179,70 +175,63 @@ services:
 docker compose up -d
 ```
 
-### Making your data persistent
+### 让数据持久化
 
-FluxTorrent keeps **all state in two folders** — mount them as volumes and your setup
-survives restarts, upgrades and re-creates:
+FluxTorrent 把所有状态放在**两个目录**里——把它们挂成卷，重启、升级、重建都不会丢：
 
-| Volume | Holds | Needed when |
+| 卷 | 存放内容 | 什么时候需要 |
 |---|---|---|
-| `/config` | bbolt DB: **settings, rules, seed/ratio state, torrent list** | always (recommended) |
-| `/downloads` | the actual media files | only in **disk** cache mode |
+| `/config` | bbolt 数据库：**设置、规则、做种/分享率状态、种子列表、任务台账** | 一直都需要（推荐） |
+| `/downloads` | 实际媒体文件 | 仅**磁盘**缓存模式需要 |
 
-In **RAM mode** nothing is written to `/downloads` (pure streaming). In **disk mode** files
-persist there, which is what enables seeding and resume. Your `keepSeed` ratio/time progress
-lives in `/config`, so private-tracker seeding continues across restarts.
+**RAM 模式**下不会写 `/downloads`（纯串流）。**磁盘模式**下文件会留在那里，做种和续传正是靠它。
+`keepSeed` 的分享率／时长进度存在 `/config`，所以私有站做种跨重启也能继续。
 
-> **Migrating from another server?** Run FluxTorrent on the same port your client used
-> (`-e FT_LISTEN_PORT=8090 -p 8090:8090`) and existing TorrServer/Stremio clients keep adding and
-> playing unchanged — saved stream URLs resolve as-is. The apps we tested, and the extras some of
-> them use that FluxTorrent does not serve, are in [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md#tested-apps).
+> **从别的服务迁过来？** 让 FluxTorrent 监听客户端原来用的端口
+> （`-e FT_LISTEN_PORT=8090 -p 8090:8090`），现有 TorrServer/Stremio 客户端不用改动就能继续添加和播放——
+> 已保存的串流地址会原样生效。我们验证过的 App，以及其中一些 App 用到、FluxTorrent 没有提供的扩展能力，
+> 都写在 [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md#tested-apps)。
 
-## Configuration
+## 配置说明
 
-Everything is editable in the **Settings** screen (with a built-in help guide) and persisted to
-`/config`. It can also be booted from environment variables. A variable that maps to a setting
-wins at **every** start: the Settings screen marks those fields "Set by FT_…", and a change made
-there only lasts until the next restart (remove the variable to manage it from the UI).
+一切都能在 **设置** 里改（内置帮助说明），并持久化到 `/config`。也可以在启动时用环境变量注入。
+映射到某个设置的环境变量在**每次**启动都会生效：设置页会把对应字段标成"由 FT_… 固定"，
+在界面上的修改只会维持到下次重启（把变量去掉就能重新用界面管理）。
 
-Network options marked **"Applies on restart"** (BitTorrent port, DHT, IPv6, µTP, encryption) need a
-restart: use the **Restart** button in the top bar (it turns amber and says "Restart to apply" when a saved
-setting is waiting for one) or **Settings → Network → Restart**. It is only available when a login password or an API
-token is set, so a random web page cannot restart an open install. If you change the BitTorrent
-port in Docker, change the port mapping (`42069:42069`) to match.
+标着 **"重启后生效"** 的网络选项（BitTorrent 端口、DHT、IPv6、µTP、加密）需要重启：
+用顶栏的 **重启** 按钮（有已保存但未生效的设置时它会变琥珀色并提示"重启以生效"），
+或者 **设置 → 网络 → 重启**。只有在设置了登录密码或 API 令牌时该按钮才可用，
+这样随便一个网页没法重启一个开放实例。如果在 Docker 里改了 BitTorrent 端口，记得同步改端口映射（`42069:42069`）。
 
-| Env var | Default | Description |
+| 环境变量 | 默认值 | 说明 |
 |---|---|---|
-| `FT_LISTEN_HOST` | `0.0.0.0` | Bind address |
-| `FT_LISTEN_PORT` | `7001` | API + UI + stream port |
-| `FT_BT_PORT` | `42069` | Incoming BitTorrent port |
-| `FT_CACHE_MODE` | `ram` | `ram` (stream only) or `disk` (save + seed) |
-| `FT_CACHE_SIZE_MB` | `1024` | RAM ring-buffer cap |
-| `FT_CACHE_PATH` | `/downloads` | Disk-mode storage root |
-| `FT_READAHEAD_MB` | `64` | Bytes prioritized ahead of playback |
-| `FT_API_TOKEN` | _(empty)_ | Optional `Authorization: Bearer <token>` for `/api/*` (machine clients) |
-| `FT_AUTH_PASSWORD` | _(empty)_ | Set to require a **password login** on the UI + `/api/*`. Empty = no login |
-| `FT_AUTH_SESSION_HOURS` | `168` | How long a UI login stays valid (session cookie lifetime) |
-| `FT_ACCESS_RESET` | _(empty)_ | `1` = at boot, turn **strict mode off** and clear **allowed networks** (use it if you locked yourself out, then remove it: it applies at every start while set) |
-| `FT_CONFIG_DIR` | `/config` | Where the bbolt DB lives |
+| `FT_LISTEN_HOST` | `0.0.0.0` | 监听地址 |
+| `FT_LISTEN_PORT` | `7001` | API + 界面 + 串流端口 |
+| `FT_BT_PORT` | `42069` | BitTorrent 传入端口 |
+| `FT_CACHE_MODE` | `ram` | `ram`（只串流）或 `disk`（保存 + 做种） |
+| `FT_CACHE_SIZE_MB` | `1024` | RAM 环形缓冲上限 |
+| `FT_CACHE_PATH` | `/downloads` | 磁盘模式存储根目录 |
+| `FT_READAHEAD_MB` | `64` | 播放位置之前优先下载的字节数 |
+| `FT_API_TOKEN` | _（空）_ | 可选，`/api/*` 接受 `Authorization: Bearer <token>`（机器客户端） |
+| `FT_AUTH_PASSWORD` | _（空）_ | 设置后界面和 `/api/*` 需要**密码登录**。留空 = 免登录 |
+| `FT_AUTH_SESSION_HOURS` | `168` | 界面登录有效期（会话 Cookie 寿命） |
+| `FT_ACCESS_RESET` | _（空）_ | `1` = 启动时**关闭严格模式**并清空**允许的网段**（把自己锁在外面时用，用完后记得删掉：只要设置着，每次启动都会生效） |
+| `FT_CONFIG_DIR` | `/config` | bbolt 数据库所在目录 |
 
-From the UI you can also tune: download/upload speed limits, max active torrents, no-peers
-timeout, seeding defaults, the disk folder, and an **Advanced** section — DHT, connection
-limit, **force header encryption**, IPv6, µTP, and an idle **disconnect timeout**.
-**Auto-add trackers to public torrents** (off by default) adds an editable list of public
-trackers so a torrent sent as a bare hash (Moisa and other TorrServer apps) finds peers in
-seconds instead of waiting on DHT; a torrent that turns out private never keeps them.
+在界面里还能调：上下行限速、最大同时活跃种子数、无 peer 超时、做种默认值、磁盘目录，
+以及 **高级** 区——DHT、连接数上限、**强制头加密**、IPv6、µTP、空闲**断连超时**。
+**自动给公开种子加 Tracker**（默认关闭）会附加一份可编辑的公开 Tracker 列表，
+这样只给了 infohash 的种子（Moisa 等 TorrServer 系 App）几秒内就能找到 peer，不用干等 DHT；
+如果某个种子其实是私有的，这些 Tracker 绝不会被保留。
 
-### Memory budget (RAM mode)
+### 内存预算（RAM 模式）
 
-`FT_CACHE_SIZE_MB` caps the **piece payload** held in the ring buffer, not the whole process.
-Pieces still in flight, per-peer buffers and Go's heap add on top — the more peers a torrent
-has, the bigger that margin. On a well-seeded torrent resident memory settles at roughly
-**1.2–1.5×** the cap.
+`FT_CACHE_SIZE_MB` 限制的是环形缓冲里**分片数据的容量**，不是整个进程。
+在途分片、每个 peer 的缓冲以及 Go 的堆都会叠加在上面——种子的 peer 越多，这部分余量越大。
+在一个做种良好的种子上，常驻内存大约会稳定在上限的 **1.2–1.5 倍**。
 
-FluxTorrent bounds its own heap accordingly at startup (`cache + 25%`), and clamps that to
-your container's memory limit if it can't fit, logging a warning rather than being
-OOM-killed mid-playback. Give the container about **1.5× the cache** and it stays clean:
+FluxTorrent 启动时会据此约束自己的堆（`缓存 + 25%`），如果放不下就压到容器的内存上限，
+并打一条警告，而不是在播放中被 OOM 杀掉。给容器大约 **1.5 倍缓存**的内存就很干净：
 
 ```yaml
 environment:
@@ -250,268 +239,253 @@ environment:
 deploy:
   resources:
     limits:
-      memory: 1536M     # ~1.5x the cache
+      memory: 1536M     # 约为缓存的 1.5 倍
 ```
 
-Set `GOMEMLIMIT` explicitly if you'd rather pick the ceiling yourself.
+想自己定天花板的话，显式设置 `GOMEMLIMIT`。
 
-### Authentication (`FT_AUTH_PASSWORD`)
+### 认证（`FT_AUTH_PASSWORD`）
 
-By default FluxTorrent is **open** — anyone who can reach the port uses it. Set
-**`FT_AUTH_PASSWORD`** to require a single password to open the UI:
+默认情况下 FluxTorrent 是**开放**的——能连上端口的人都能用。设置
+**`FT_AUTH_PASSWORD`** 后，打开界面需要一个密码：
 
 ```yaml
 environment:
-  - FT_AUTH_PASSWORD=choose-a-strong-password
-  # - FT_AUTH_SESSION_HOURS=168   # optional: how long a login lasts (default 7 days)
+  - FT_AUTH_PASSWORD=换成一个强密码
+  # - FT_AUTH_SESSION_HOURS=168   # 可选：登录有效期（默认 7 天）
 ```
 
-- **Empty (default) → no login**, everything stays open (unchanged behavior).
-- **Set → a login screen gates the UI.** A successful login issues an **HttpOnly,
-  SameSite=Strict** session cookie (marked **`Secure`** automatically when served over HTTPS),
-  valid for `FT_AUTH_SESSION_HOURS` (default **168 h / 7 days**). There is **no password
-  recovery** — it's the value of the env var; change the variable and restart to rotate it.
-- Login attempts are **rate-limited per IP** (5 failures → a short lockout) and the
-  password is compared in constant time.
-- **What stays open for players** (they can't log in interactively): `/stream`, `/echo`,
-  and the compat actions a player needs to play — `add` / `get` / `drop` on `/torrents`.
-  The **mutating** compat actions (`rem`, `set`, and `set` on `/settings`) are gated too.
-- **`FT_API_TOKEN`** is independent and for **machine clients**: send
-  `Authorization: Bearer <token>` to reach `/api/*` and the gated actions without a browser
-  session. Either a valid session **or** the bearer token is accepted.
+- **留空（默认）→ 免登录**，一切都是开放的（行为和以前一样）。
+- **设置后 → 登录页会拦在界面前面。**登录成功会下发一个 **HttpOnly、SameSite=Strict** 的会话 Cookie
+  （通过 HTTPS 访问时自动加 **`Secure`**），有效期 `FT_AUTH_SESSION_HOURS`（默认 **168 小时 / 7 天**）。
+  **没有找回密码**——密码就是这个环境变量的值，改变量并重启即可轮换。
+- 登录尝试按 IP **限速**（连续 5 次失败会短暂锁定），密码比较使用常量时间。
+- **对播放器保持开放的路径**（它们没法交互式登录）：`/stream`、`/echo`，
+  以及播放所必需的兼容动作——`/torrents` 上的 `add` / `get` / `drop`。
+  **会改状态**的兼容动作（`rem`、`set`，以及 `/settings` 上的 `set`）同样受保护。
+- **`FT_API_TOKEN`** 是独立的，面向**机器客户端**：带上
+  `Authorization: Bearer <token>` 就能访问 `/api/*` 和受保护动作，不需要浏览器会话。
+  有效的会话**或** Bearer 令牌，二者之一即可。
 
-> Going public? Always put it behind **TLS** (a reverse proxy) so the session cookie is
-> `Secure`, turn on **strict mode** (below), and prefer a **VPN** when you can. See [Security](#security).
+> 要放到公网？务必挂在 **TLS**（反向代理）后面，让会话 Cookie 是 `Secure`；开启**严格模式**（见下）；
+> 条件允许的话优先走 **VPN**。详见[安全](#安全)。
 
-### Exposing FluxTorrent to the internet (strict mode)
+### 把 FluxTorrent 暴露到互联网（严格模式）
 
-At home, players need no credentials and nothing changes. Before you open FluxTorrent to
-the internet, go to **Settings → Access & security**:
+在家里用，播放器不需要任何凭据，什么也不用改。在把 FluxTorrent 开放到公网之前，进入 **设置 → 访问与安全**：
 
-1. Set **`FT_AUTH_PASSWORD`** (or an API token) first — strict mode needs an admin credential.
-2. **Create a player key.** It can only **play and add** torrents; it can never change
-   settings, delete anything or reach `/api/*`. Rotate it any time (old links stop working).
-3. Turn on **Require a key for players**. Every stream and player-compat request (`/stream`,
-   `/play`, `/torrents`, `/settings`, torrent2http and Stremio routes) then needs the key.
-   `/api/health`, `/echo`, the login flow and the UI bundle stay public.
-4. Optional: **Trusted networks** (e.g. `192.168.1.0/24`) — players there need no key, so
-   saved links at home keep working. **Allowed networks** — refuse every other address,
-   even with a key (loopback is always allowed for the health check).
+1. 先设置 **`FT_AUTH_PASSWORD`**（或 API 令牌）——严格模式需要管理员凭据。
+2. **创建一个播放密钥。**它只能**播放和添加**种子；永远不能改设置、删除任何东西或访问 `/api/*`。随时可轮换（旧链接立即失效）。
+3. 打开 **播放器需要密钥**。之后所有串流和播放器兼容请求（`/stream`、`/play`、`/torrents`、`/settings`，
+   以及 torrent2http 和 Stremio 路由）都要带密钥。`/api/health`、`/echo`、登录流程和界面静态资源保持公开。
+4. 可选：**受信任网段**（如 `192.168.1.0/24`）——来自这些网段的播放器免密钥，家里已保存的链接继续可用。
+   **允许的网段**——其他所有地址一律拒绝，即使带了密钥（回环地址始终允许，用于健康检查）。
 
-How a player sends the key — pick what your client supports:
+播放器怎么带密钥——挑客户端支持的：
 
-| Client takes… | Use |
+| 客户端接受… | 这样填 |
 |---|---|
-| A server base URL (Stremio-style add-ons, Nuvio) | `https://your-host/k/<key>` |
-| A single link | `…/stream/<hash>/0?token=<key>` |
-| A user + password (TorrServer apps) | any user, the key as the password (HTTP Basic) |
-| Custom headers | `Authorization: Bearer <key>` |
+| 服务端基地址（Stremio 系插件、Nuvio） | `https://your-host/k/<key>` |
+| 单条链接 | `…/stream/<hash>/0?token=<key>` |
+| 用户名 + 密码（TorrServer 系 App） | 用户名随意，密码填密钥（HTTP Basic） |
+| 自定义 Header | `Authorization: Bearer <key>` |
 
-Behind a reverse proxy, FluxTorrent reads the real client address from `X-Forwarded-For`
-**only** when the request comes from a trusted proxy (default: local and private
-networks). A client on a public address can't fake its own, but with the default list
-any machine on your LAN or Docker network can: when you expose FluxTorrent, set
-**Trusted proxies** to your proxy's address and make the proxy send `X-Forwarded-For`.
-Locked yourself out? Start once with `FT_ACCESS_RESET=1`, then remove the variable (it
-applies at every start while it is set).
+在反向代理后面时，FluxTorrent **只有**在请求来自受信任代理（默认：本地和私有网段）时才读
+`X-Forwarded-For` 里的真实客户端地址。公网地址的客户端伪造不了自己的 IP，
+但用默认列表时，你局域网或 Docker 网络里的任何机器都能伪造：要暴露 FluxTorrent 时，
+把**受信任代理**设成代理的地址，并让代理发送 `X-Forwarded-For`。
+把自己锁在外面了？用 `FT_ACCESS_RESET=1` 启动一次，然后删掉这个变量（只要它还在，每次启动都会生效）。
 
-### Disk cleanup (disk mode)
+### 磁盘清理（磁盘模式）
 
-In **RAM mode** nothing is written to disk, so there's nothing to clean. In **disk mode**
-FluxTorrent frees space automatically so `/downloads` never fills up. Tune it in the
-**Settings → Disk cleanup** screen:
+**RAM 模式**下不写磁盘，没什么可清。**磁盘模式**下 FluxTorrent 会自动释放空间，
+让 `/downloads` 不会撑爆。在 **设置 → 磁盘清理** 里调：
 
-| Setting | Default | What it does |
+| 设置项 | 默认值 | 作用 |
 |---|---|---|
-| **Disk limit (GB)** | `0` = off | Hard cap for the download folder. When exceeded, the **oldest unused** content is deleted first until back under the cap. |
-| **Safety window (min)** | `60` | After content is no longer needed it's kept this long before deletion, so replaying it **resumes without re-downloading**. |
-| **Delete after sharing** | `on` | Free the files once a torrent meets its seed **ratio/time** target. |
-| **Delete after watching** | `on` | Remove leftover files after you finish watching or a torrent goes idle. |
+| **磁盘上限（GB）** | `0` = 关闭 | 下载目录的硬上限。超出时先删**最久未使用**的内容，直到回到上限以内。 |
+| **安全窗口（分钟）** | `60` | 内容不再被需要后，还会保留这么久再删，这样重播时**能接着用、不用重新下**。 |
+| **做种后删除** | 开 | 种子达到做种**分享率／时长**目标后释放文件。 |
+| **看完后删除** | 开 | 你看完或种子进入空闲后，清掉残留文件。 |
 
-**What is kept:** anything **being watched right now** or **still seeding toward a live
-target** is never touched. **Private torrents** manage their own ratio/time window, so they're
-deleted **immediately** when it's met (no safety window). Everything else is retired: dropped
-from the active set, kept for the safety window (so a returning viewer resumes instantly), then
-deleted. When the **disk limit** is hit, FluxTorrent reconciles against what's actually on
-disk and evicts the **oldest inactive** content first — including untracked leftovers (files a
-client `rem` or a delete-without-files left behind) — overriding the safety window until it's
-back under the cap.
+**哪些不会动：**任何**正在被观看**、或**仍在朝有效目标做种**的内容都不会被碰。
+**私有种子**自己管理分享率／时长窗口，达标后**立即**删除（没有安全窗口）。
+其余的一律走退休流程：从活跃集合里摘掉、保留一个安全窗口（这样回来的观众能秒续），然后删除。
+当**磁盘上限**被触发时，FluxTorrent 会按磁盘上实际存在的内容对账，优先驱逐**最久未活动**的内容——
+包括没被跟踪的残留（客户端 `rem`、或者不删文件删除后留下的东西）——必要时无视安全窗口，直到回到上限以内。
 
-> ⚠️ Because the disk limit reclaims **any** inactive file under the download folder, point
-> `FT_CACHE_PATH` at a folder FluxTorrent owns — **don't share it with other apps' data**.
+> ⚠️ 因为磁盘上限会回收下载目录下**任何**不活跃的文件，请把 `FT_CACHE_PATH` 指向一个
+> FluxTorrent 独占的目录——**不要和其他应用的数据混放**。
 
-### Per-source rules
+## 按来源规则
 
-Rules are evaluated **in order, first match wins** (edit them in the **Rules** screen):
+规则**按顺序匹配，先命中者生效**（在**规则**页里编辑）：
 
-- **`keepSeed`** — download fully, save to disk, and seed until `maxRatio` **or** `maxMinutes`
-  is reached (whichever first; `0` = ∞), then drop. Ideal for private trackers.
-- **`forceDisk` / `forceRam`** — override the storage mode for matching torrents.
-- **`reject`** — refuse a flaky source (with a reason returned to the client).
-- **`prefer`** — bias peer selection / keep-alive priority.
-- Any rule can also set a **per-torrent connection cap** (override), handy for private trackers.
+- **`keepSeed`**——完整下载、存到磁盘并做种，直到达到 `maxRatio` **或** `maxMinutes`（先到者为准；`0` = 无限），然后释放。适合私有站。
+- **`forceDisk` / `forceRam`**——对命中的种子覆盖存储模式。
+- **`reject`**——拒绝某个不稳定的来源（并把原因返回给客户端）。
+- **`prefer`**——在 peer 选择和保活优先级上做偏置。
+- 任何规则都可以附带**单种子连接数上限**（覆盖全局值），对私有站很有用。
 
-Anything that matches no rule simply **streams in RAM** and is dropped after playback: a minute
-after the player closes its last connection (Settings → Playback → *Keep after the player stops*;
-`0` releases at once). Players reconnect on every seek or pause, so the wait keeps those instant
-instead of finding peers again. An explicit `drop` from a client still releases at once.
+没有命中任何规则的种子，就是**在 RAM 里串流**、播放结束后释放：播放器关掉最后一个连接后一分钟
+（设置 → 播放 → *播放器停止后保留*；`0` 表示立即释放）。播放器每次拖动或暂停都会重连，
+保留这点时间能让这些操作秒回而不是重新找 peer。客户端显式 `drop` 仍然立即释放。
 
-## Compatibility
+## 兼容性
 
-The torrent-streaming space has excellent prior art, and rather than reinvent client protocols
-FluxTorrent **implements the APIs those projects established** — so the players and front-ends
-already built for them work here unchanged:
+种子串流这个领域已有很优秀的先行者，FluxTorrent 没有另造客户端协议，而是
+**实现了这些项目已经确立的 API**——所以为它们写好的播放器和前端，在这里不用改就能用：
 
-| Server | Transparency | Notes |
+| 服务端 | 透明程度 | 说明 |
 |---|---|---|
-| **TorrServer** (MatriX) | Full | `/echo`, `/torrents`, `/stream`, `/play`, `/settings` |
-| **Stremio** (streaming server) | Playback | the app sees it as its streaming server; no transcoding or subtitle helpers |
-| **torrent2http** (Kodi/Quasar) | Best-effort | single-torrent API; targets `?hash=` or the latest torrent |
+| **TorrServer**（MatriX） | 完整 | `/echo`、`/torrents`、`/stream`、`/play`、`/settings` |
+| **Stremio**（streaming server） | 播放 | App 把它当作自己的串流服务端；不提供转码和字幕助手 |
+| **torrent2http**（Kodi/Quasar） | 尽力而为 | 单种子 API；以 `?hash=` 或最新种子为目标 |
 
-Full endpoint mapping and the list of clients that work unchanged:
-**[docs/COMPATIBILITY.md](docs/COMPATIBILITY.md)**.
+完整的端点映射，以及可以直接使用的客户端列表：
+**[docs/COMPATIBILITY.md](docs/COMPATIBILITY.md)**。
 
 ## API
 
-Base: `http://<host>:7001`. Native, documented surface (prefer this for new integrations):
+基地址：`http://<host>:7001`。原生且已文档化的接口如下（新集成建议优先用这些）：
 
 ```
-POST   /api/torrents        { "link": "magnet:…" | "infohash" }   (recorded in the task ledger)
-GET    /api/torrents        → list with live stats
-GET    /api/torrents/:hash  → one torrent (stats, files, clients)
+POST   /api/torrents        { "link": "magnet:…" | "infohash" }   （同时记入任务台账）
+GET    /api/torrents        → 列表，带实时统计
+GET    /api/torrents/:hash  → 单个种子（统计、文件、客户端）
 POST   /api/torrents/:hash/drop
 DELETE /api/torrents/:hash  (?withFiles=true)
-POST   /api/tasks           { "link": …, "source"?: … }  → durable, idempotent submission
-GET    /api/tasks           → task ledger (running | completed | failed)
-GET    /api/tasks/:hash     → one task
+POST   /api/tasks           { "link": …, "source"?: … }  → 持久化、幂等提交
+GET    /api/tasks           → 任务台账（running | completed | failed）
+GET    /api/tasks/:hash     → 单个任务
 POST   /api/tasks/:hash/retry
 DELETE /api/tasks/:hash     (?withFiles=true)
-GET    /stream/:hash/:index → Range-capable video bytes  ← players
+GET    /stream/:hash/:index → 支持 Range 的视频字节  ← 播放器
 GET/PUT /api/settings
-GET    /api/settings/env    → settings fixed by FT_* variables { locked:[{field,env}] }
-GET    /api/restart         → { available, pending:[fields waiting for a restart] }
-POST   /api/restart         → 202, restarts in place (needs a password or API token; 403 otherwise)
+GET    /api/settings/env    → 被 FT_* 变量固定的设置 { locked:[{field,env}] }
+GET    /api/restart         → { available, pending:[等待重启生效的字段] }
+POST   /api/restart         → 202，原地重启（需要密码或 API 令牌，否则 403）
 GET/PUT /api/rules
-GET/PUT /api/security       → strict mode, trusted/allowed networks, trusted proxies
-POST   /api/security/player-key   → new player key · DELETE removes it
-WS     /api/events          → live { type:"stats", torrents:[…] }
+GET/PUT /api/security       → 严格模式、受信任/允许网段、受信任代理
+POST   /api/security/player-key   → 生成新的播放密钥 · DELETE 删除
+WS     /api/events          → 实时 { type:"stats", torrents:[…] }
 GET    /api/health
 ```
 
-The stream URL is **stable and token-free** so saved player URLs survive restarts.
+串流地址**稳定且不需要令牌**，因此播放器里保存的链接重启后依然有效。
 
-### Task ledger
+### 任务台账
 
-Torrents submitted over the network (`POST /api/torrents`, TorrServer `add`, or
-`POST /api/tasks`) are written to a durable ledger before any work starts, so:
+通过网络提交的种子（`POST /api/torrents`、TorrServer 的 `add`，或 `POST /api/tasks`）
+会在开始任何工作之前先写入持久台账，因此：
 
-- the task **keeps downloading when the submitting client disconnects** (it is pinned until
-  100% and always uses disk storage);
-- **restarts resume** running tasks automatically;
-- **re-submitting the same task is idempotent** — still running → it just continues (no
-  restart), already completed → the ledger answers `"state": "completed"` immediately,
-  failed → it is retried.
+- 任务**在提交方断开后仍会继续下载**（它被钉住直到 100%，并且始终使用磁盘存储）；
+- **重启会自动续跑**进行中的任务；
+- **重复提交同一个任务是幂等的**——还在跑 → 继续跑（不重启），已完成 → 台账立刻返回
+  `"state": "completed"`，失败 → 重试。
 
-## Building from source
+## 最近更新
 
-Requires Go 1.27+ and Node 18+.
+### 2026-12-12 — 持久任务台账、中文界面
+
+网络提交不再依赖发起它的那个客户端：
+
+- **新增任务 API**——`POST /api/tasks`（持久化 + 幂等）、`GET /api/tasks`、
+  `GET /api/tasks/{hash}`、`POST /api/tasks/{hash}/retry`、`DELETE /api/tasks/{hash}`。
+- **所有网络提交都会变成任务**——`POST /api/torrents` 和 TorrServer 的 `add` 动作都会在抓取任何分片之前写入台账。
+- **没有观看者也能跑完**——任务被钉住直到 100%，强制使用磁盘存储，并且不会被空闲回收、
+  播放后释放、活跃种子数上限清掉。
+- **重启自动续跑**，**重复提交幂等**（运行中 → 继续，已完成 → 直接由台账应答，失败 → 重试）。
+- **界面新增任务记录页**——每条台账都能看实时进度、重试、播放和删除。
+- **简体中文界面**——`简体中文` 现在是默认语言，`zh-*` 浏览器自动选中；英文和西班牙文一键切换。
+- **README 改为双语**——简体中文为主，英文在 [README.en.md](README.en.md)。
+- **跨平台构建**——磁盘信息探测拆成 Unix 和 Windows 两套实现，两个平台都能编译。
+
+## 从源码构建
+
+需要 Go 1.27+ 和 Node 18+。
 
 ```bash
-# 1. build the embedded UI
+# 1. 构建要嵌入的界面
 cd web && npm install && npm run build && cd ..
 
-# 2. build the single binary (UI baked in)
+# 2. 构建单二进制（界面已打进二进制）
 go build -o fluxtorrent ./cmd/fluxtorrent
 
-# 3. run
+# 3. 运行
 FT_CONFIG_DIR=./config ./fluxtorrent      # → http://localhost:7001
 ```
 
-Or just `docker build -t fluxtorrent .` (multi-stage: Node builds the UI → Go embeds it →
-tiny Alpine runtime).
+或者直接 `docker build -t fluxtorrent .`（多阶段：Node 构建界面 → Go 嵌入 → 精简 Alpine 运行镜像）。
 
-## Tech stack
+## 技术栈
 
-Go + [anacrolix/torrent](https://github.com/anacrolix/torrent) engine · React + Vite +
-TypeScript + [shadcn/ui](https://ui.shadcn.com) UI embedded via `go:embed` · bbolt
-persistence · Docker.
+Go + [anacrolix/torrent](https://github.com/anacrolix/torrent) 引擎 · React + Vite +
+TypeScript + [shadcn/ui](https://ui.shadcn.com) 界面，经 `go:embed` 嵌入 · bbolt
+持久化 · Docker。
 
-## Roadmap
+## 路线图
 
-- [x] Core engine: add / stream / drop / delete / stats, idempotent start, no zombie state
-- [x] RAM ring buffer + disk mode, compressed detection, no-peers timeout
-- [x] Per-source rules + `keepSeed` ratio/time enforcement
-- [x] Private-tracker auto-detection & smart seeding
-- [x] Web UI (sortable table, resizable panels, rules editor, settings, i18n es/en/zh)
-- [x] TorrServer / Stremio / torrent2http compatibility · speed/network controls
-- [ ] More languages · per-torrent storage override in the UI · metrics endpoint
+- [x] 核心引擎：添加 / 串流 / 释放 / 删除 / 统计，幂等启动，无僵尸状态
+- [x] RAM 环形缓冲 + 磁盘模式，压缩包识别，无 peer 超时
+- [x] 按来源规则 + `keepSeed` 分享率／时长约束
+- [x] 私有站自动识别与智能做种
+- [x] Web 界面（可排序列表、可拖拽分栏、规则编辑器、设置、i18n 中文／英文／西班牙文）
+- [x] TorrServer / Stremio / torrent2http 兼容 · 速度/网络控制
+- [x] 持久任务台账（断线继续、重启续跑、幂等提交）
+- [ ] 更多语言 · 界面里按种子覆盖存储模式 · 指标端点
 
-## Contributing
+## 参与贡献
 
-Contributions, issues and translations are welcome! New languages are a single file under
-`web/src/i18n/locales/`. Open an issue to discuss larger changes first.
+欢迎贡献代码、提 Issue 和翻译！新语言就是在 `web/src/i18n/locales/` 下加一个文件。
+较大的改动请先开 Issue 讨论。
 
-If FluxTorrent is useful to you, consider **[sponsoring](https://github.com/sponsors/jodacame)** ❤ — it helps keep the project maintained.
+如果 FluxTorrent 对你有帮助，可以考虑**[赞助](https://github.com/sponsors/jodacame)** ❤——这能让项目持续维护。
 
-## Security
+## 安全
 
-FluxTorrent is a **self-hosted service meant for a trusted network**. By default it
-has **no authentication**, permissive CORS, and binds `0.0.0.0` — anyone who can
-reach the port can control it.
+FluxTorrent 是**面向可信网络的自托管服务**。默认情况它**没有认证**、CORS 宽松、绑定
+`0.0.0.0`——能连上端口的人都能控制它。
 
-- Set **`FT_AUTH_PASSWORD`** to require a **password login** on the UI. It issues an
-  HttpOnly, SameSite session cookie (default 7 days) and gates the UI + `/api/*`.
-  Login attempts are rate-limited per IP. Leave it empty to keep the UI open.
-- Set **`FT_API_TOKEN`** to also accept an `Authorization: Bearer <token>` on `/api/*`
-  for machine clients (scripts, integrations). Either a valid session or the bearer
-  token is accepted.
-- Both guard the **UI, all `/api/*`, and the mutating player-compat actions**
-  (`rem`/`set` on `/torrents`, `set` on `/settings`). By default what a player needs to
-  play — `add`/`get`/`drop`, `/stream`, `/echo` — **stays open** so external players
-  (Kodi/Stremio/VLC) work without credentials on a home network.
-- **Strict mode** (opt-in, Settings → Access & security) closes the player routes too:
-  they then need the **player key** or a **trusted network**, and an optional
-  **allow-list** of networks refuses everyone else. See
-  [Exposing FluxTorrent to the internet](#exposing-fluxtorrent-to-the-internet-strict-mode).
-- To expose it publicly, **always add TLS** (a reverse proxy), turn on strict mode, and
-  prefer keeping it behind a **VPN** when you can.
+- 设置 **`FT_AUTH_PASSWORD`** 可为界面加上**密码登录**。它会下发 HttpOnly、SameSite 会话
+  Cookie（默认 7 天），并保护界面和 `/api/*`。登录尝试按 IP 限速。留空则界面保持开放。
+- 设置 **`FT_API_TOKEN`** 可额外允许 `/api/*` 接受 `Authorization: Bearer <token>`，
+  供机器客户端（脚本、集成）使用。有效会话或 Bearer 令牌，二者之一即可。
+- 两者同时守护**界面、所有 `/api/*`，以及会改状态的播放器兼容动作**
+  （`/torrents` 上的 `rem`/`set`，`/settings` 上的 `set`）。默认情况下播放所必需的
+  `add`/`get`/`drop`、`/stream`、`/echo` **保持开放**，这样在家里网络下外部播放器
+  （Kodi/Stremio/VLC）无需凭据即可使用。
+- **严格模式**（可选，设置 → 访问与安全）会连播放器路由也一并关上：它们随后需要**播放密钥**
+  或来自**受信任网段**，还可以配置**网段白名单**拒绝其他所有人。见
+  [把 FluxTorrent 暴露到互联网](#把-fluxtorrent-暴露到互联网严格模式)。
+- 要公开暴露，**务必加 TLS**（反向代理），开启严格模式，条件允许时优先放在 **VPN** 后面。
 
-Full details and how to report vulnerabilities: **[SECURITY.md](SECURITY.md)**.
+完整细节与漏洞上报方式：**[SECURITY.md](SECURITY.md)**。
 
-## License
+## 许可证
 
-[Apache-2.0](LICENSE). You're free to use, modify and redistribute it under those
-terms; it comes with no warranty (see [Disclaimer](#disclaimer)).
+[Apache-2.0](LICENSE)。你可以按该许可证的条款自由使用、修改和再分发；软件不附带任何担保
+（见[免责声明](#免责声明)）。
 
-## Disclaimer
+## 免责声明
 
-FluxTorrent is a **general-purpose streaming engine** — software that turns BitTorrent data
-into an HTTP stream. It ships with **no content, no trackers, no indexers and no preconfigured
-sources**, and it does not endorse or facilitate any particular use.
+FluxTorrent 是一个**通用串流引擎**——把 BitTorrent 数据变成 HTTP 流的软件。它**不附带任何内容、
+Tracker、索引器或预配置来源**，也不为任何特定用途背书或提供便利。
 
-The software is provided **"as is", without warranty of any kind**, express or implied (see the
-[LICENSE](LICENSE) for the full terms). To the maximum extent permitted by law, the authors and
-contributors **accept no liability** for any claim, damages or other liability arising from the
-use of this software.
+本软件按**"现状"提供，不附带任何明示或暗示的担保**（完整条款见 [LICENSE](LICENSE)）。
+在法律允许的最大范围内，作者和贡献者**不承担任何责任**，包括因使用本软件引起的任何索赔、损害或其他责任。
 
-**You are solely responsible** for what you add, stream, download and share with it, and for
-ensuring your use complies with all applicable laws, regulations, and the rules of any tracker
-or network you connect to. Downloading or sharing copyrighted material without authorization may
-be illegal in your jurisdiction. Use FluxTorrent only with content you have the right to access
-and distribute. By using the software you accept full responsibility for your usage.
+**你对**通过它添加、串流、下载和分享的内容**负全部责任**，并有责任确保你的使用符合所有适用法律、法规
+以及你所连接的 Tracker 或网络的规则。未经授权下载或分享受版权保护的内容在你所在司法辖区可能是违法的。
+请只把 FluxTorrent 用于你有权访问和分发的内容。使用本软件即表示你对自己的使用行为承担全部责任。
 
-## Built with AI
+## 由 AI 构建
 
-FluxTorrent was built **100% with AI, under human supervision** — an experiment in modern,
-AI-native software development.
+FluxTorrent 是**在人类监督下 100% 由 AI 构建**的——一次关于现代、AI 原生软件开发的实验。
 
-A human set the direction, made the product and architecture decisions, reviewed every change
-and validated the result; an AI agent did the implementation — engine, compatibility layers,
-UI, tests, Docker and CI — iterating from a written specification and continuous feedback. Each
-feature was verified end-to-end (real torrents, real streaming, live screenshots) before being
-accepted.
+人类设定方向、做产品与架构决策、审查每一处改动并验收结果；AI 代理负责实现——
+引擎、兼容层、界面、测试、Docker 和 CI——依据一份写好的规格和持续反馈迭代。
+每个功能在验收前都做过端到端验证（真实种子、真实串流、实时截图）。
 
-This is a deliberate showcase of where software development is heading: humans steering intent,
-taste and judgment; AI handling the implementation at speed. The code is meant to be read,
-audited and improved like any other — the workflow that produced it just happens to be new.
-
+这是一次刻意展示，展示软件开发正走向何方：人类掌握意图、品味与判断；AI 以速度实现。
+代码和其他任何项目一样，欢迎阅读、审计和改进——只是产出它的工作流恰好是新的。
