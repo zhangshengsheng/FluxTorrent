@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Waves, Recycle, Play, Link2, Pause, Trash2, Eye, Lock, MoreVertical, ArrowUp, ArrowDown, ArrowUpDown } from "lucide-react";
+import { Waves, Recycle, Pause, Trash2, Eye, Lock, MoreVertical, ArrowUp, ArrowDown, ArrowUpDown } from "lucide-react";
 import { type TorrentInfo } from "@/api";
 import { fmtMins, fmtSize, fmtSpeed, friendlyAgent, hostOf, shortName, stateView } from "@/util";
 import { useI18n } from "@/i18n";
@@ -18,14 +18,12 @@ import {
   ContextMenu,
   ContextMenuContent,
   ContextMenuItem,
-  ContextMenuSeparator,
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -264,7 +262,6 @@ export function TorrentTable({
                   <TableRow
                     data-state={selected === x.hash ? "selected" : undefined}
                     onClick={() => onSelect(x.hash)}
-                    onDoubleClick={() => actions.onPlay(x)}
                     className="cursor-default"
                   >
                     <TableCell className="font-medium">
@@ -319,13 +316,6 @@ export function TorrentTable({
                   </TableRow>
                 </ContextMenuTrigger>
                 <ContextMenuContent className="w-52">
-                  <ContextMenuItem onClick={() => actions.onPlay(x)}>
-                    <Play data-icon="inline-start" /> {t("menu.play")}
-                  </ContextMenuItem>
-                  <ContextMenuItem onClick={() => actions.onCopy(x)}>
-                    <Link2 data-icon="inline-start" /> {t("menu.copy")}
-                  </ContextMenuItem>
-                  <ContextMenuSeparator />
                   <ContextMenuItem onClick={() => actions.onDrop(x)}>
                     <Pause data-icon="inline-start" /> {t("menu.drop")}
                   </ContextMenuItem>
@@ -351,8 +341,6 @@ function TorrentCard({
   x,
   selected,
   onSelect,
-  onPlay,
-  onCopy,
   onDrop,
   onDelete,
 }: { x: TorrentInfo; selected: boolean; onSelect: (hash: string) => void } & RowActions) {
@@ -385,13 +373,6 @@ function TorrentCard({
             <MoreVertical className="size-4" />
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-48" onClick={(e) => e.stopPropagation()}>
-            <DropdownMenuItem onClick={() => onPlay(x)}>
-              <Play data-icon="inline-start" /> {t("menu.play")}
-            </DropdownMenuItem>
-            <DropdownMenuItem onClick={() => onCopy(x)}>
-              <Link2 data-icon="inline-start" /> {t("menu.copy")}
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
             <DropdownMenuItem onClick={() => onDrop(x)}>
               <Pause data-icon="inline-start" /> {t("menu.drop")}
             </DropdownMenuItem>

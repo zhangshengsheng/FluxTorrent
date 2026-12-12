@@ -5,7 +5,6 @@ import {
   Copy,
   FileDown,
   Loader2,
-  Play,
   RefreshCw,
   RotateCcw,
   Star,
@@ -151,18 +150,6 @@ export function TasksView() {
     }
   };
 
-  const play = (task: TaskRecord) => {
-    // Any non-archive file is playable now, so prefer the largest one instead of
-    // the first entry (which can be a .nfo or .srt).
-    const file = [...(task.files ?? [])]
-      .filter((f) => f.playable)
-      .sort((a, b) => b.sizeBytes - a.sizeBytes)[0] ?? task.files?.[0];
-    if (file) window.open(api.streamUrl(task.hash, file.index), "_blank");
-  };
-
-  // Copy whatever the task was submitted with. copyText falls back to the legacy
-  // textarea path, because navigator.clipboard does not exist on plain-HTTP LAN
-  // deployments — the reason "copy" used to fail there.
   const copyLink = async (task: TaskRecord) => {
     const value = task.link || task.hash;
     if (await copyText(value)) toast.success(t("tasks.copied"));
@@ -286,12 +273,6 @@ export function TasksView() {
                               <a href={api.torrentFileUrl(task.hash)} download={`${task.hash}.torrent`}>
                                 <FileDown className="size-3.5" />
                               </a>
-                            </Button>
-                          ) : null}
-                          {(task.state === "completed" || task.state === "running") &&
-                          (task.files?.length ?? 0) > 0 ? (
-                            <Button variant="ghost" size="icon" className="size-7" title={t("tasks.play")} onClick={() => play(task)}>
-                              <Play className="size-3.5" />
                             </Button>
                           ) : null}
                           {task.state === "running" ? (
