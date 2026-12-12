@@ -375,6 +375,7 @@ export const zh: Dict = {
   "tasks.play": "播放",
   "tasks.copyLink": "复制原始链接",
   "tasks.copied": "链接已复制",
+  "tasks.waitingSources": "等待资源",
   "tasks.refresh": "刷新",
   "tasks.count": "{n} 个任务",
   "tasks.unknown": "—",

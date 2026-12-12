@@ -137,7 +137,9 @@ func (s *Server) addTorrent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
+	// A task is accepted even when metadata is not available yet: after this wait
+	// it is reported as "waiting for sources" and keeps looking in the background.
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
 
 	// Every network submission is recorded in the durable task ledger: it keeps

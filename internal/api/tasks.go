@@ -36,7 +36,7 @@ func (s *Server) addTask(w http.ResponseWriter, r *http.Request) {
 		source = "api"
 	}
 
-	ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
 
 	res, reused, err := s.eng.SubmitTask(ctx, body.Link, source)
@@ -68,7 +68,7 @@ func (s *Server) getTask(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) retryTask(w http.ResponseWriter, r *http.Request) {
-	ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
 	rec, err := s.eng.RetryTask(ctx, r.PathValue("hash"), "api")
 	if err != nil {

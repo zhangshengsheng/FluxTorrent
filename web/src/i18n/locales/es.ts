@@ -373,6 +373,7 @@ export const es: Dict = {
   "tasks.play": "Reproducir",
   "tasks.copyLink": "Copiar enlace original",
   "tasks.copied": "Enlace copiado",
+  "tasks.waitingSources": "Esperando fuentes",
   "tasks.refresh": "Actualizar",
   "tasks.count": "{n} tareas",
   "tasks.unknown": "—",

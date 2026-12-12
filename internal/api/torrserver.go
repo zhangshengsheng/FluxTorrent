@@ -87,7 +87,9 @@ func (s *Server) tsTorrents(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, out)
 
 	case "add":
-		ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
+		// Accepted even without metadata: past this wait the task is reported as
+		// waiting for sources and keeps searching in the background.
+		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 		defer cancel()
 		// Task submission: recorded durably, resumed on restart, and answered
 		// idempotently for a repeated add (running → continue, completed → done).

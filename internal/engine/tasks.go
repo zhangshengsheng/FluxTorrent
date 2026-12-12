@@ -34,11 +34,14 @@ const taskTickInterval = 3 * time.Second
 // put back to work (never faster, so a dead swarm cannot spin).
 const taskReattachInterval = 30 * time.Second
 
-// Failed tasks retry themselves a few times before staying failed (a manual
-// retry from the UI always works and does not wait for the interval).
+// Failed tasks retry themselves until they can run: a submission is a standing
+// request, so an unreachable tracker or a swarm that has not appeared yet must
+// not end the task. The wait grows with the attempt count (a dead link is not
+// hammered every minute), and a manual retry from the UI never waits.
 const (
-	taskRetryInterval = 60 * time.Second
-	taskMaxAttempts   = 6
+	taskRetryInterval   = 60 * time.Second
+	taskRetryBackoffMax = 10 * time.Minute
+	taskMaxAttempts     = 0 // 0 = unlimited: wait for sources for as long as it takes
 	// taskMetadataTimeout is how long one submission may wait for metadata. Tasks
 	// are less time-sensitive than a player, so this is longer than the API's.
 	taskMetadataTimeout = 180 * time.Second
@@ -72,9 +75,10 @@ func (e *Engine) trackTasks() {
 
 	for _, rec := range recs {
 		if rec.State == config.TaskFailed {
-			// A failed task picks itself up again (bounded): a metadata timeout or a
-			// swarm that was briefly unreachable must not end a submission silently.
-			if rec.Link != "" && rec.Attempts < taskMaxAttempts {
+			// A failed task picks itself up again: an unreachable tracker or a swarm
+			// that has not appeared yet must not end a submission. Only cancelling
+			// from the UI ends a task.
+			if rec.Link != "" && (taskMaxAttempts <= 0 || rec.Attempts < taskMaxAttempts) {
 				e.scheduleRetry(rec)
 			}
 			continue
@@ -319,7 +323,11 @@ func (e *Engine) scheduleRetry(rec config.TaskRecord) {
 		e.mu.Unlock()
 		return
 	}
-	e.taskRetry[rec.Hash] = now.Add(taskRetryInterval)
+	wait := taskRetryInterval * time.Duration(rec.Attempts+1)
+	if wait > taskRetryBackoffMax {
+		wait = taskRetryBackoffMax
+	}
+	e.taskRetry[rec.Hash] = now.Add(wait)
 	e.mu.Unlock()
 	log.Printf("task: %s retrying (attempt %d/%d)", shortHash(rec.Hash), rec.Attempts+1, taskMaxAttempts)
 	go func() {

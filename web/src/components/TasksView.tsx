@@ -168,7 +168,9 @@ export function TasksView() {
                       <td className="whitespace-nowrap px-3 py-2">
                         <span className="inline-flex items-center gap-1.5">
                           {stateIcon(task.state)}
-                          {stateLabel(task.state)}
+                          {task.state === "running" && (task.files?.length ?? 0) === 0
+                            ? t("tasks.waitingSources")
+                            : stateLabel(task.state)}
                         </span>
                       </td>
                       <td className="w-40 px-3 py-2">

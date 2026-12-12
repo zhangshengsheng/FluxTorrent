@@ -447,12 +447,17 @@ func (e *Engine) add(ctx context.Context, link string, task bool) (*AddResult, e
 		return nil, err
 	}
 
-	// Wait for metadata (bounded).
+	// Wait for metadata: bounded for an interactive add (a player cannot wait),
+	// unbounded for a task — a submitted task waits for sources to show up rather
+	// than failing. The magnet stays in the client and the ledger loop reports it
+	// as "waiting for sources" until metadata arrives.
 	select {
 	case <-t.GotInfo():
 	case <-ctx.Done():
-		t.Drop()
-		return nil, fmt.Errorf("timed out fetching torrent metadata")
+		if !isTask {
+			t.Drop()
+			return nil, fmt.Errorf("timed out fetching torrent metadata")
+		}
 	}
 
 	// Smart private-tracker seeding (SPEC §6.2): a torrent flagged "private"
@@ -485,7 +490,11 @@ func (e *Engine) add(ctx context.Context, link string, task bool) (*AddResult, e
 		mode = "disk"
 	}
 
-	addPublicTrackers(t, cfg.Trackers, isPrivate)
+	// Private/public tracker handling needs metadata (BEP27). Without it the
+	// torrent may well be private, so no public tracker is bolted on.
+	if t.Info() != nil {
+		addPublicTrackers(t, cfg.Trackers, isPrivate)
+	}
 
 	hash := t.InfoHash().HexString()
 	files := buildFiles(t)
