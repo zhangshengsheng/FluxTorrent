@@ -7,6 +7,8 @@ package api
 //   GET    /api/tasks/{hash}         → one entry (404 if unknown)
 //   POST   /api/tasks/{hash}/retry   → reset a failed task and submit it again
 //   POST   /api/tasks/{hash}/cancel  → stop it, keeping the record as history
+//   POST   /api/tasks/{hash}/priority → pin/unpin a running task ({"priority":1|0})
+//   GET    /api/tasks/{hash}/torrent → the saved .torrent file (404 if none)
 //   DELETE /api/tasks/{hash}         → forget it (?withFiles=true deletes data)
 //
 // The same semantics apply to the compatibility layers (TorrServer add), so a
@@ -15,11 +17,13 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 	"time"
 
 	"github.com/jodacame/fluxtorrent/internal/config"
+	"github.com/jodacame/fluxtorrent/internal/engine"
 )
 
 func (s *Server) addTask(w http.ResponseWriter, r *http.Request) {
@@ -98,4 +102,41 @@ func (s *Server) cancelTask(w http.ResponseWriter, r *http.Request) {
 	}
 	s.hub.broadcast(event{Type: "dropped", Hash: rec.Hash})
 	writeJSON(w, http.StatusOK, rec)
+}
+
+// setTaskPriority pins ({"priority":1}) or unpins ({"priority":0}) a running
+// task: the pinned task downloads and the other running ones wait.
+func (s *Server) setTaskPriority(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Priority int `json:"priority"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeErr(w, http.StatusBadRequest, "body must be { \"priority\": 0 } or { \"priority\": 1 }")
+		return
+	}
+	rec, err := s.eng.SetTaskPriority(r.PathValue("hash"), body.Priority)
+	switch {
+	case errors.Is(err, engine.ErrTaskNotFound):
+		writeErr(w, http.StatusNotFound, err.Error())
+	case errors.Is(err, engine.ErrTaskNotRunning):
+		writeErr(w, http.StatusBadRequest, err.Error())
+	case err != nil:
+		writeErr(w, http.StatusInternalServerError, err.Error())
+	default:
+		writeJSON(w, http.StatusOK, rec)
+	}
+}
+
+// taskTorrent serves the .torrent saved for a task (engine/tasks.go writes it
+// the first time the metadata is known).
+func (s *Server) taskTorrent(w http.ResponseWriter, r *http.Request) {
+	hash := strings.ToLower(r.PathValue("hash"))
+	p, ok := s.eng.TaskTorrentFile(hash)
+	if !ok {
+		writeErr(w, http.StatusNotFound, "no .torrent saved for this task")
+		return
+	}
+	w.Header().Set("Content-Type", "application/x-bittorrent")
+	w.Header().Set("Content-Disposition", "attachment; filename=\""+hash+".torrent\"")
+	http.ServeFile(w, r, p)
 }

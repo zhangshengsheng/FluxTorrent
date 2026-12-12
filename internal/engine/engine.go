@@ -147,6 +147,12 @@ type managed struct {
 	seedStartedAt  time.Time // when the torrent reached 100% (sharing begins)
 	downloadAllSet bool
 
+	// Data-download gate (task priority, tasks.go): the last Allow/Disallow
+	// decision applied to this session, so the 3s ledger tick only calls the
+	// torrent API when it changes. A fresh session starts unknown (re-applied).
+	dlAllowed bool
+	dlKnown   bool
+
 	// active stream consumers (who is playing, and which file)
 	clientSeq int64
 	clients   map[int64]StreamClient
@@ -232,6 +238,11 @@ type Engine struct {
 	// (tasks.go). Guarded by mu.
 	taskRetry map[string]time.Time
 
+	// taskBytes remembers BytesCompleted from the previous ledger tick per task,
+	// so the loop can tell whether new data arrived (TaskRecord.LastDataAt).
+	// Guarded by mu.
+	taskBytes map[string]int64
+
 	// Per-infohash serialization for add/drop/delete (lifecycle.go).
 	hashMu    sync.Mutex
 	hashLocks map[string]*hashLock
@@ -293,6 +304,7 @@ func New(store *config.Store) (*Engine, error) {
 		upLimiter:   upLimiter,
 		managed:     map[string]*managed{},
 		hashLocks:   map[string]*hashLock{},
+		taskBytes:   map[string]int64{},
 	}
 	e.ApplyRateLimits(cfg.Net)
 	e.startSeedEnforcer() // keepSeed ratio/time enforcement (SPEC §6.4)

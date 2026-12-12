@@ -66,6 +66,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/tasks/{hash}", s.getTask)
 	mux.HandleFunc("POST /api/tasks/{hash}/retry", s.retryTask)
 	mux.HandleFunc("POST /api/tasks/{hash}/cancel", s.cancelTask)
+	mux.HandleFunc("POST /api/tasks/{hash}/priority", s.setTaskPriority)
+	mux.HandleFunc("GET /api/tasks/{hash}/torrent", s.taskTorrent)
 	mux.HandleFunc("DELETE /api/tasks/{hash}", s.deleteTask)
 
 	mux.HandleFunc("GET /stream/{hash}/{index}", s.stream)

@@ -155,6 +155,12 @@ export interface TaskRecord {
   createdAt: number;
   updatedAt: number;
   completedAt?: number;
+  // Diagnostics for a running task: why it is (or is not) moving.
+  peers?: number;
+  trackers?: number;
+  lastDataAt?: number; // unix seconds, absent when no data ever arrived
+  lastReviveAt?: number;
+  priority?: number; // 1 = pinned for download
 }
 
 export type RuleField = "indexer" | "tracker" | "name";
@@ -237,6 +243,15 @@ export const api = {
   // Stop a task but keep its record: cancelling never erases the history.
   cancelTask: (hash: string) =>
     fetch(`/api/tasks/${hash}/cancel`, { method: "POST" }).then((r) => j<TaskRecord>(r)),
+  // Pin (1) or unpin (0) a running task: only the pinned task downloads.
+  setTaskPriority: (hash: string, priority: number) =>
+    fetch(`/api/tasks/${hash}/priority`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ priority }),
+    }).then((r) => j<TaskRecord>(r)),
+  // The .torrent the server saved for this task (404 until metadata is known).
+  torrentFileUrl: (hash: string) => `/api/tasks/${hash}/torrent`,
   deleteTask: (hash: string, withFiles = false) =>
     fetch(`/api/tasks/${hash}${withFiles ? "?withFiles=true" : ""}`, { method: "DELETE" }),
   getSettings: () => fetch("/api/settings").then((r) => j<Settings>(r)),

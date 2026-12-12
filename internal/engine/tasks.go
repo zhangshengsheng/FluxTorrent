@@ -20,15 +20,38 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/anacrolix/torrent"
 
 	"github.com/jodacame/fluxtorrent/internal/config"
 )
 
-const taskTickInterval = 3 * time.Second
+const (
+	taskTickInterval = 3 * time.Second
+	// taskStallTimeout is how long a running task may go without a single new
+	// byte before its swarm is considered dead and it is revived.
+	taskStallTimeout = 10 * time.Minute
+	// taskReviveInterval keeps a revive from repeating: after dropping the peers
+	// and re-announcing, the task gets the same window again to find data.
+	taskReviveInterval = 10 * time.Minute
+	// taskTorrentDir is the subdirectory of the disk download dir that keeps one
+	// saved .torrent per task (excluded from disk retention).
+	taskTorrentDir = ".torrents"
+)
+
+// Errors reported by the task priority endpoint (api/tasks.go turns them into
+// 404 / 400 answers).
+var (
+	ErrTaskNotFound   = errors.New("task not found")
+	ErrTaskNotRunning = errors.New("only a running task can be pinned")
+)
 
 // taskReattachInterval is how often a running task whose session vanished may be
 // put back to work (never faster, so a dead swarm cannot spin).
@@ -73,6 +96,16 @@ func (e *Engine) trackTasks() {
 	}
 	e.mu.Unlock()
 
+	// Manual priority: the highest-priority running task gets the download; with
+	// none pinned, every running task downloads normally.
+	pinned, pinnedPrio := "", 0
+	for _, rec := range recs {
+		if rec.State == config.TaskRunning && rec.Priority > pinnedPrio {
+			pinned, pinnedPrio = rec.Hash, rec.Priority
+		}
+	}
+
+	revived := false // at most one revive per tick, so a stall cannot storm
 	for _, rec := range recs {
 		if rec.State == config.TaskFailed {
 			// A failed task picks itself up again: an unreachable tracker or a swarm
@@ -94,9 +127,32 @@ func (e *Engine) trackTasks() {
 			e.scheduleReattach(rec)
 			continue
 		}
+		now := time.Now().Unix()
+
+		// Only the pinned task downloads; the others keep serving readers but stop
+		// pulling pieces. A task someone is playing is never throttled.
+		e.gateTaskDownload(m, pinned == "" || rec.Hash == pinned)
+
+		// Diagnostics: peers/trackers even before metadata (a magnet waiting for
+		// sources may already have peers connected).
+		peers := len(m.t.PeerConns())
+		trackers := 0
+		if m.t.Info() != nil {
+			trackers = len(m.t.Metainfo().AnnounceList)
+		}
+		diagChanged := peers != rec.Peers || trackers != rec.Trackers
+		rec.Peers, rec.Trackers = peers, trackers
 		if m.t.Info() == nil {
+			if diagChanged {
+				rec.UpdatedAt = now
+				_ = e.store.SaveTask(rec)
+			}
 			continue
 		}
+
+		// Keep a local copy of the .torrent once the metadata is known.
+		e.saveTaskTorrent(m, rec.Hash)
+
 		size := m.t.Length()
 		done := m.t.BytesCompleted()
 
@@ -112,6 +168,15 @@ func (e *Engine) trackTasks() {
 			m.t.DownloadAll()
 		}
 
+		// LastDataAt only moves when the byte count grows, so a task stuck at 0%
+		// keeps saying how long it has been stuck.
+		prevDone, seen := e.taskBytesSeen(rec.Hash)
+		e.setTaskBytesSeen(rec.Hash, done)
+		prevData := rec.LastDataAt
+		if done > 0 && (!seen || done > prevDone) {
+			rec.LastDataAt = now
+		}
+
 		progress := 0.0
 		if size > 0 {
 			progress = float64(done) / float64(size)
@@ -120,7 +185,25 @@ func (e *Engine) trackTasks() {
 			}
 		}
 		completed := size > 0 && done >= size
-		changed := completed || progress-rec.Progress >= 0.01 || rec.Name == "" || rec.SizeB != size
+
+		// Stalled: nothing new for 10 minutes. Drop the peers we have and announce
+		// again so the task can find a different swarm.
+		if !revived && !completed {
+			stalledSince := rec.LastDataAt
+			if stalledSince == 0 {
+				stalledSince = rec.CreatedAt // never received a byte: since submission
+			}
+			stalled := stalledSince > 0 && now-stalledSince >= int64(taskStallTimeout/time.Second)
+			if stalled && (rec.LastReviveAt == 0 || now-rec.LastReviveAt >= int64(taskReviveInterval/time.Second)) {
+				dropped := reviveTask(m.t)
+				rec.LastReviveAt = now
+				revived = true
+				log.Printf("task: %s stalled for 10m — dropped %d peers and re-announced", rec.Hash, dropped)
+			}
+		}
+
+		changed := completed || progress-rec.Progress >= 0.01 || rec.Name == "" || rec.SizeB != size ||
+			diagChanged || rec.LastDataAt != prevData || revived
 		if !changed {
 			continue
 		}
@@ -129,11 +212,12 @@ func (e *Engine) trackTasks() {
 		if rec.Name == "" {
 			rec.Name = m.t.Name()
 		}
-		rec.UpdatedAt = time.Now().Unix()
+		rec.UpdatedAt = now
 		if completed {
 			rec.State = config.TaskCompleted
 			rec.Progress = 1
-			rec.CompletedAt = time.Now().Unix()
+			rec.CompletedAt = now
+			rec.Priority = 0 // a finished task cannot be pinned
 			// Stay pinned: a finished game is kept on disk (and keeps its session)
 			// until the user deletes the record, so TSNX can install it later
 			// without downloading a byte again.
@@ -141,6 +225,151 @@ func (e *Engine) trackTasks() {
 		}
 		_ = e.store.SaveTask(rec)
 	}
+}
+
+// gateTaskDownload applies the priority decision to one session, calling the
+// torrent API only when the decision actually changed (the loop runs every 3s).
+// A session with active readers is always allowed to download.
+func (e *Engine) gateTaskDownload(m *managed, allow bool) {
+	m.mu.Lock()
+	if m.readers > 0 {
+		allow = true // never throttle what a player is reading right now
+	}
+	known, applied := m.dlKnown, m.dlAllowed
+	m.dlKnown, m.dlAllowed = true, allow
+	m.mu.Unlock()
+	if known && applied == allow {
+		return
+	}
+	if allow {
+		m.t.AllowDataDownload()
+		return
+	}
+	m.t.DisallowDataDownload()
+}
+
+// reviveTask disconnects every peer and announces the torrent's trackers again,
+// so a stalled task can reach a different set of peers. It returns how many
+// connections were dropped.
+func reviveTask(t *torrent.Torrent) int {
+	conns := t.PeerConns()
+	for _, pc := range conns {
+		_ = pc.Close()
+	}
+	t.AddTrackers(t.Metainfo().AnnounceList)
+	return len(conns)
+}
+
+// saveTaskTorrent writes the task's metainfo to
+// <disk download dir>/.torrents/<hash>.torrent the first time its metadata is
+// known, so the exact torrent can be reused later. An existing file is kept.
+func (e *Engine) saveTaskTorrent(m *managed, hash string) {
+	p := e.taskTorrentPath(hash)
+	if _, err := os.Stat(p); err == nil {
+		return
+	}
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		log.Printf("task: %s metainfo: %v", shortHash(hash), err)
+		return
+	}
+	f, err := os.Create(p)
+	if err != nil {
+		log.Printf("task: %s metainfo: %v", shortHash(hash), err)
+		return
+	}
+	mi := m.t.Metainfo() // a value: Write has a pointer receiver
+	if err := mi.Write(f); err != nil {
+		_ = f.Close()
+		_ = os.Remove(p)
+		log.Printf("task: %s metainfo: %v", shortHash(hash), err)
+		return
+	}
+	if err := f.Close(); err != nil {
+		_ = os.Remove(p)
+		log.Printf("task: %s metainfo: %v", shortHash(hash), err)
+		return
+	}
+	log.Printf("task: %s metainfo saved to %s", shortHash(hash), p)
+}
+
+// taskTorrentPath is where a task's .torrent is kept: a hidden directory under
+// the disk download dir (Settings.Cache.Path).
+func (e *Engine) taskTorrentPath(hash string) string {
+	root := filepath.Clean(e.store.Get().Cache.Path)
+	return filepath.Join(root, taskTorrentDir, strings.ToLower(hash)+".torrent")
+}
+
+// TaskTorrentFile returns the saved .torrent of a task (ok=false if none). The
+// hash must be a plain 40-char infohash, so a crafted path cannot escape the
+// .torrents directory.
+func (e *Engine) TaskTorrentFile(hash string) (string, bool) {
+	hash = strings.ToLower(strings.TrimSpace(hash))
+	if !isHexInfoHash(hash) {
+		return "", false
+	}
+	p := e.taskTorrentPath(hash)
+	if fi, err := os.Stat(p); err != nil || fi.IsDir() {
+		return "", false
+	}
+	return p, true
+}
+
+// isHexInfoHash reports whether s is a 40-character hexadecimal infohash.
+func isHexInfoHash(s string) bool {
+	if len(s) != 40 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
+}
+
+// taskBytesSeen returns BytesCompleted as recorded on the previous tick.
+func (e *Engine) taskBytesSeen(hash string) (int64, bool) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	n, ok := e.taskBytes[hash]
+	return n, ok
+}
+
+// setTaskBytesSeen records BytesCompleted for the next tick's comparison.
+func (e *Engine) setTaskBytesSeen(hash string, n int64) {
+	e.mu.Lock()
+	if e.taskBytes == nil {
+		e.taskBytes = map[string]int64{}
+	}
+	e.taskBytes[hash] = n
+	e.mu.Unlock()
+}
+
+// SetTaskPriority pins (1) or unpins (0) a running task and returns the updated
+// ledger entry. Only a running task can be pinned: a finished or cancelled one
+// has nothing left to prioritize.
+func (e *Engine) SetTaskPriority(hash string, priority int) (config.TaskRecord, error) {
+	hash = strings.ToLower(hash)
+	rec, ok := e.store.GetTask(hash)
+	if !ok {
+		return rec, ErrTaskNotFound
+	}
+	if rec.State != config.TaskRunning {
+		return rec, fmt.Errorf("%w (this task is %s)", ErrTaskNotRunning, rec.State)
+	}
+	if priority > 0 {
+		priority = 1
+	} else {
+		priority = 0
+	}
+	rec.Priority = priority
+	rec.UpdatedAt = time.Now().Unix()
+	if err := e.store.SaveTask(rec); err != nil {
+		return rec, err
+	}
+	log.Printf("task: %s priority set to %d", shortHash(hash), priority)
+	return rec, nil
 }
 
 // SubmitTask accepts a network-submitted torrent and returns its result.
@@ -240,6 +469,7 @@ func (e *Engine) SubmitTask(ctx context.Context, link, source string) (res *AddR
 		nr.Attempts = rec.Attempts + 1
 		nr.CompletedAt = 0
 		nr.Error = ""
+		nr.Priority = rec.Priority // a re-submission keeps the user's pin
 		if isBareInfoHash(link) && rec.Link != "" {
 			nr.Link = rec.Link
 		}
@@ -373,6 +603,7 @@ func (e *Engine) CancelTask(hash string) (config.TaskRecord, bool) {
 	e.mu.Unlock()
 	_ = e.Drop(hash) // stop the swarm work, keep what is already on disk
 	rec.State = config.TaskCancelled
+	rec.Priority = 0 // a cancelled task cannot stay pinned
 	rec.UpdatedAt = time.Now().Unix()
 	_ = e.store.SaveTask(rec)
 	log.Printf("task: %s cancelled by the user", shortHash(hash))

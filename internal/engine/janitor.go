@@ -161,6 +161,9 @@ func (e *Engine) scanDisk() []diskEntry {
 	out := make([]diskEntry, 0, len(ents))
 	for _, ent := range ents {
 		name := ent.Name()
+		if name == taskTorrentDir {
+			continue // saved .torrent files are not cached content (tasks.go)
+		}
 		if active[name] {
 			continue // in use / seeding toward a live target — protected
 		}

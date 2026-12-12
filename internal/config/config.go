@@ -209,6 +209,21 @@ type TaskRecord struct {
 	CreatedAt   int64      `json:"createdAt"`
 	UpdatedAt   int64      `json:"updatedAt"`
 	CompletedAt int64      `json:"completedAt,omitempty"`
+
+	// Diagnostics: why a running task is stuck at 0% (or anywhere else).
+	// Peers is the live connection count, Trackers the announce-list size, and
+	// LastDataAt the last time BytesCompleted grew (unix seconds, 0 = never).
+	Peers      int   `json:"peers"`
+	Trackers   int   `json:"trackers"`
+	LastDataAt int64 `json:"lastDataAt,omitempty"`
+
+	// LastReviveAt is when the stalled-task revival last ran for this task
+	// (unix seconds): peers dropped and trackers re-announced.
+	LastReviveAt int64 `json:"lastReviveAt,omitempty"`
+
+	// Priority marks the task the user pinned for a download (1 = pinned, 0 =
+	// normal). Only a running task can be pinned.
+	Priority int `json:"priority,omitempty"`
 }
 
 // TorrentRecord is the persisted resume/seed state (SPEC §8).

@@ -1,5 +1,17 @@
 import { useCallback, useEffect, useState } from "react";
-import { CheckCircle2, Ban, Copy, Loader2, Play, RefreshCw, RotateCcw, Trash2, XCircle } from "lucide-react";
+import {
+  CheckCircle2,
+  Ban,
+  Copy,
+  FileDown,
+  Loader2,
+  Play,
+  RefreshCw,
+  RotateCcw,
+  Star,
+  Trash2,
+  XCircle,
+} from "lucide-react";
 import { toast } from "sonner";
 import { api, type TaskRecord } from "@/api";
 import { useI18n } from "@/i18n";
@@ -63,6 +75,28 @@ export function TasksView() {
   const fmtTime = (ts?: number) =>
     ts ? new Date(ts * 1000).toLocaleString() : t("tasks.unknown");
 
+  // relTime turns a unix timestamp into a compact "x minutes ago" label.
+  const relTime = (ts?: number) => {
+    if (!ts) return t("tasks.timeNever");
+    const secs = Math.max(0, Math.floor(Date.now() / 1000) - ts);
+    if (secs < 60) return t("tasks.timeJustNow");
+    const mins = Math.floor(secs / 60);
+    if (mins < 60) return t("tasks.timeMinutes", { n: mins });
+    const hours = Math.floor(mins / 60);
+    if (hours < 24) return t("tasks.timeHours", { n: hours });
+    return t("tasks.timeDays", { n: Math.floor(hours / 24) });
+  };
+
+  // diagnostics explains a running task's state at a glance: how many peers it
+  // is talking to, how many trackers it knows, and when data last arrived.
+  const diagnostics = (task: TaskRecord) => {
+    const parts: string[] = [];
+    if (typeof task.peers === "number") parts.push(t("tasks.diagPeers", { n: task.peers }));
+    if (typeof task.trackers === "number") parts.push(t("tasks.diagTrackers", { n: task.trackers }));
+    parts.push(t("tasks.diagLast", { last: relTime(task.lastDataAt) }));
+    return parts.join(" · ");
+  };
+
   const remove = async (task: TaskRecord, withFiles: boolean) => {
     const ok = await confirm({
       title: t("tasks.deleteConfirm"),
@@ -100,6 +134,17 @@ export function TasksView() {
     try {
       await api.cancelTask(task.hash);
       toast.success(t("tasks.stateCancelled"));
+      load();
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
+  };
+
+  // Pinning (priority 1) makes this running task the one that downloads; the
+  // other running tasks wait. Clicking again unpins it.
+  const togglePin = async (task: TaskRecord) => {
+    try {
+      await api.setTaskPriority(task.hash, task.priority ? 0 : 1);
       load();
     } catch (e) {
       toast.error((e as Error).message);
@@ -183,6 +228,11 @@ export function TasksView() {
                           {task.state === "running" && (task.files?.length ?? 0) === 0
                             ? t("tasks.waitingSources")
                             : stateLabel(task.state)}
+                          {task.state === "running" && task.priority ? (
+                            <span className="rounded bg-amber-500/15 px-1 text-[10px] leading-4 font-medium text-amber-600 dark:text-amber-500">
+                              {t("tasks.pinned")}
+                            </span>
+                          ) : null}
                         </span>
                       </td>
                       <td className="w-40 px-3 py-2">
@@ -197,6 +247,12 @@ export function TasksView() {
                         <span className="text-[11px] tabular text-muted-foreground">
                           {Math.round((task.progress || 0) * 100)}%
                         </span>
+                        {task.state === "running" ? (
+                          <div className="text-[11px] text-muted-foreground">{diagnostics(task)}</div>
+                        ) : null}
+                        {task.state === "running" && (task.progress || 0) <= 0 && (task.peers ?? 0) === 0 ? (
+                          <div className="text-[11px] text-amber-600 dark:text-amber-500">{t("tasks.noPeersHint")}</div>
+                        ) : null}
                       </td>
                       <td className="whitespace-nowrap px-3 py-2 text-right tabular">{fmtSize(task.sizeBytes)}</td>
                       <td className="whitespace-nowrap px-3 py-2 text-xs text-muted-foreground">{task.source || "api"}</td>
@@ -214,6 +270,24 @@ export function TasksView() {
                           >
                             <Copy className="size-3.5" />
                           </Button>
+                          {task.state === "running" ? (
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              className={`size-7 ${task.priority ? "text-amber-500" : ""}`}
+                              title={t(task.priority ? "tasks.unpin" : "tasks.pin")}
+                              onClick={() => togglePin(task)}
+                            >
+                              <Star className={`size-3.5 ${task.priority ? "fill-current" : ""}`} />
+                            </Button>
+                          ) : null}
+                          {task.state === "running" || task.state === "completed" ? (
+                            <Button asChild variant="ghost" size="icon" className="size-7" title={t("tasks.downloadTorrent")}>
+                              <a href={api.torrentFileUrl(task.hash)} download={`${task.hash}.torrent`}>
+                                <FileDown className="size-3.5" />
+                              </a>
+                            </Button>
+                          ) : null}
                           {(task.state === "completed" || task.state === "running") &&
                           (task.files?.length ?? 0) > 0 ? (
                             <Button variant="ghost" size="icon" className="size-7" title={t("tasks.play")} onClick={() => play(task)}>
