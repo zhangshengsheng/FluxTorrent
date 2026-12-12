@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, Heart, HardDrive } from "lucide-react";
+import { ArrowDown, ArrowUp, HardDrive } from "lucide-react";
 import { fmtSize, fmtSpeed } from "@/util";
 import { useI18n } from "@/i18n";
 
@@ -8,8 +8,7 @@ export interface DiskInfo {
   freeBytes?: number;
 }
 
-const REPO = "https://github.com/jodacame/fluxtorrent";
-const SPONSOR = "https://github.com/sponsors/jodacame";
+const REPO = "https://github.com/zhangshengsheng/FluxTorrent";
 
 // Inline GitHub mark (lucide dropped brand icons).
 function GitHubMark({ className }: { className?: string }) {
@@ -49,17 +48,6 @@ export function StatusBar({
       >
         <GitHubMark className="size-3.5" />
         <span className="tabular">v{version}</span>
-      </a>
-
-      <a
-        href={SPONSOR}
-        target="_blank"
-        rel="noreferrer"
-        className="hidden items-center gap-1 text-pink-400 transition-opacity hover:opacity-80 sm:flex"
-        title="GitHub Sponsors"
-      >
-        <Heart className="size-3 fill-current" />
-        Sponsor
       </a>
 
       {disk?.available && (

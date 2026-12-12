@@ -4,7 +4,7 @@ kit: 2
 title: Vision
 status: active
 summary: A self-hosted engine that turns a magnet or infohash into a seekable HTTP stream for any player, and gives back to the swarm.
-owner: jodacame
+owner: zhangshengsheng
 updated: 2026-12-10
 audience: maintainers, contributors
 tags: product, scope

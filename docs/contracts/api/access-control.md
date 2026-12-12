@@ -5,7 +5,7 @@ domain: api
 title: Access control
 status: active
 summary: Who may call which route: route classes, credentials, strict mode, player key, network rules and client IP resolution.
-owner: jodacame
+owner: zhangshengsheng
 updated: 2026-12-10
 area: access-control
 paths: internal/access/**, internal/api/auth.go, internal/api/access.go, internal/api/security.go, internal/config/security.go
