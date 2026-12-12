@@ -10,7 +10,8 @@ import (
 
 var videoExt = map[string]bool{
 	".mkv": true, ".mp4": true, ".avi": true, ".m4v": true,
-	".ts": true, ".webm": true, ".mov": true,
+	".ts": true, ".m2ts": true, ".mts": true, ".webm": true, ".mov": true,
+	".mpg": true, ".mpeg": true, ".wmv": true, ".flv": true, ".f4v": true, ".ogv": true,
 }
 
 var compressedExt = map[string]bool{

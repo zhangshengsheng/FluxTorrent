@@ -101,6 +101,7 @@ export default function App({
       const res = await api.add(v);
       setLink("");
       if (res.state === "completed") toast.success(t("toast.alreadyCompleted", { name: shortName(res.name) }));
+      else if (res.state && !res.playable) toast.warning(t("toast.addedNotPlayable", { name: shortName(res.name) }));
       else if (res.warnings?.length) toast.warning(res.warnings[0]);
       else toast.success(t("toast.added", { name: shortName(res.name) }));
       api.list().then(ingest).catch(() => {});

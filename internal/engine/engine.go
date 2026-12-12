@@ -501,7 +501,10 @@ func (e *Engine) add(ctx context.Context, link string, task bool) (*AddResult, e
 	for i := range files {
 		files[i].Playable = isVideo(files[i].Path)
 	}
-	if !playable && cfg.Compressed.Reject {
+	// A network task (SubmitTask) is downloaded whatever it contains: submitting
+	// it is the user's intent, and "not playable" only means it cannot be
+	// streamed. The reject switch applies to plain streaming adds instead.
+	if !playable && cfg.Compressed.Reject && !isTask {
 		t.Drop()
 		return nil, &ErrRejected{Note: cls.Warning, Warnings: warnings}
 	}

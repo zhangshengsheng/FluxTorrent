@@ -143,6 +143,7 @@ export const en: Dict = {
   // toasts / confirms
   "toast.added": "Added: {name}",
   "toast.alreadyCompleted": "Already completed: {name}",
+  "toast.addedNotPlayable": "Added to downloads: {name} (no streamable video file inside)",
   "toast.copied": "Playback link copied",
   "toast.copyFailed": "Couldn't copy the link",
   "toast.saved": "Settings saved",
@@ -177,7 +178,7 @@ export const en: Dict = {
   "settings.maxActive": "Max active torrents",
   "settings.maxActiveHelp": "The oldest idle one is released past this limit.",
   "settings.rejectCompressed": "Reject compressed",
-  "settings.rejectCompressedHelp": "Discards RAR/ZIP releases that can't be played.",
+  "settings.rejectCompressedHelp": "Discards RAR/ZIP releases that can't be played (network-submitted tasks are downloaded anyway).",
   "settings.diskMaxGB": "Disk limit",
   "settings.diskMaxGBHelp": "Hard cap for the download folder. When exceeded, the oldest unused content is deleted first. 0 = no limit.",
   "settings.graceMinutes": "Safety window",

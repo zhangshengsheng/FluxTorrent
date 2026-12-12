@@ -144,6 +144,7 @@ export const zh: Dict = {
   // toasts / confirms
   "toast.added": "已添加：{name}",
   "toast.alreadyCompleted": "该任务已完成：{name}",
+  "toast.addedNotPlayable": "已加入下载：{name}（里面没有可串流的视频文件）",
   "toast.copied": "播放链接已复制",
   "toast.copyFailed": "复制链接失败",
   "toast.saved": "设置已保存",
@@ -178,7 +179,7 @@ export const zh: Dict = {
   "settings.maxActive": "最大活跃任务数",
   "settings.maxActiveHelp": "超过该上限时，最久未使用的空闲任务会被释放。",
   "settings.rejectCompressed": "拒绝压缩包",
-  "settings.rejectCompressedHelp": "丢弃无法播放的 RAR/ZIP 资源。",
+  "settings.rejectCompressedHelp": "丢弃无法播放的 RAR/ZIP 资源（网络提交的任务不受影响，仍会下载）。",
   "settings.diskMaxGB": "磁盘上限",
   "settings.diskMaxGBHelp": "下载目录的硬性上限。超出时优先删除最久未使用的内容。0 = 不限制。",
   "settings.graceMinutes": "安全保留窗口",

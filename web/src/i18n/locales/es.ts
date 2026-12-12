@@ -177,7 +177,7 @@ export const es: Dict = {
   "settings.maxActive": "Torrents activos máx.",
   "settings.maxActiveHelp": "El más antiguo inactivo se libera al superar este límite.",
   "settings.rejectCompressed": "Rechazar comprimidos",
-  "settings.rejectCompressedHelp": "Descarta releases RAR/ZIP que no se pueden reproducir.",
+  "settings.rejectCompressedHelp": "Descarta releases RAR/ZIP que no se pueden reproducir (las tareas enviadas por la red se descargan igual).",
   "settings.diskMaxGB": "Límite de disco",
   "settings.diskMaxGBHelp": "Tope de la carpeta de descargas. Al superarlo, se borra primero lo más viejo sin usar. 0 = sin límite.",
   "settings.graceMinutes": "Ventana de seguridad",
@@ -375,4 +375,5 @@ export const es: Dict = {
   "tasks.count": "{n} tareas",
   "tasks.unknown": "—",
   "toast.alreadyCompleted": "Ya estaba completada: {name}",
+  "toast.addedNotPlayable": "Añadida a descargas: {name} (no contiene vídeo reproducible en streaming)",
 };
