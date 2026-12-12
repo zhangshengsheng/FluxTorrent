@@ -372,6 +372,8 @@ export const en: Dict = {
   "tasks.deleteFiles": "Delete record and files",
   "tasks.retry": "Retry",
   "tasks.play": "Play",
+  "tasks.copyLink": "Copy source link",
+  "tasks.copied": "Link copied",
   "tasks.refresh": "Refresh",
   "tasks.count": "{n} tasks",
   "tasks.unknown": "—",

@@ -373,6 +373,8 @@ export const zh: Dict = {
   "tasks.deleteFiles": "删除记录和文件",
   "tasks.retry": "重试",
   "tasks.play": "播放",
+  "tasks.copyLink": "复制原始链接",
+  "tasks.copied": "链接已复制",
   "tasks.refresh": "刷新",
   "tasks.count": "{n} 个任务",
   "tasks.unknown": "—",

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { CheckCircle2, Ban, Loader2, Play, RefreshCw, RotateCcw, Trash2, XCircle } from "lucide-react";
+import { CheckCircle2, Ban, Copy, Loader2, Play, RefreshCw, RotateCcw, Trash2, XCircle } from "lucide-react";
 import { toast } from "sonner";
 import { api, type TaskRecord } from "@/api";
 import { useI18n } from "@/i18n";
@@ -102,6 +102,17 @@ export function TasksView() {
     if (file) window.open(api.streamUrl(task.hash, file.index), "_blank");
   };
 
+  // Copy the link exactly as it was submitted (magnet keeps its trackers, which
+  // the bare infohash in the ledger does not).
+  const copyLink = async (task: TaskRecord) => {
+    try {
+      await navigator.clipboard.writeText(task.link);
+      toast.success(t("tasks.copied"));
+    } catch {
+      toast.error(t("toast.copyFailed"));
+    }
+  };
+
   return (
     <div className="flex h-full flex-col">
       <div className="flex shrink-0 items-center gap-3 border-b bg-card/60 px-4 py-3">
@@ -176,6 +187,17 @@ export function TasksView() {
                       </td>
                       <td className="whitespace-nowrap px-3 py-2 text-right">
                         <div className="inline-flex items-center gap-1">
+                          {task.link && !/^[0-9a-f]{40}$/i.test(task.link) ? (
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              className="size-7"
+                              title={t("tasks.copyLink")}
+                              onClick={() => copyLink(task)}
+                            >
+                              <Copy className="size-3.5" />
+                            </Button>
+                          ) : null}
                           {task.state === "completed" || task.state === "running" ? (
                             <Button variant="ghost" size="icon" className="size-7" title={t("tasks.play")} onClick={() => play(task)}>
                               <Play className="size-3.5" />
