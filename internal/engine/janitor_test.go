@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/jodacame/fluxtorrent/internal/config"
+	"github.com/zhangshengsheng/FluxTorrent/internal/config"
 )
 
 func testEngine(t *testing.T, cachePath string) *Engine {

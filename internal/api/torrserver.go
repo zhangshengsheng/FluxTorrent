@@ -41,8 +41,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jodacame/fluxtorrent/internal/config"
-	"github.com/jodacame/fluxtorrent/internal/engine"
+	"github.com/zhangshengsheng/FluxTorrent/internal/config"
+	"github.com/zhangshengsheng/FluxTorrent/internal/engine"
 )
 
 // registerTorrServer wires the compatibility routes onto the mux.

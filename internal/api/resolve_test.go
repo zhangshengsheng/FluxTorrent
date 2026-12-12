@@ -15,8 +15,8 @@ import (
 	"github.com/anacrolix/torrent/bencode"
 	"github.com/anacrolix/torrent/metainfo"
 
-	"github.com/jodacame/fluxtorrent/internal/config"
-	"github.com/jodacame/fluxtorrent/internal/engine"
+	"github.com/zhangshengsheng/FluxTorrent/internal/config"
+	"github.com/zhangshengsheng/FluxTorrent/internal/engine"
 )
 
 // newEngineServer builds a Server over a real engine with networking off.

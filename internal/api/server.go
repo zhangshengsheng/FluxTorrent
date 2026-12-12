@@ -18,8 +18,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jodacame/fluxtorrent/internal/config"
-	"github.com/jodacame/fluxtorrent/internal/engine"
+	"github.com/zhangshengsheng/FluxTorrent/internal/config"
+	"github.com/zhangshengsheng/FluxTorrent/internal/engine"
 )
 
 // Server wires the engine, store and UI assets into an http.Handler.

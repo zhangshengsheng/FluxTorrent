@@ -5,7 +5,7 @@ import (
 
 	"github.com/anacrolix/torrent"
 
-	"github.com/jodacame/fluxtorrent/internal/config"
+	"github.com/zhangshengsheng/FluxTorrent/internal/config"
 )
 
 // Auto-added public trackers (config.Trackers, opt-in). A bare infohash

@@ -14,7 +14,7 @@ import (
 	"github.com/anacrolix/torrent/metainfo"
 	"github.com/anacrolix/torrent/storage"
 
-	"github.com/jodacame/fluxtorrent/internal/config"
+	"github.com/zhangshengsheng/FluxTorrent/internal/config"
 )
 
 // Closed local ports: the engine may try to announce, nothing answers.

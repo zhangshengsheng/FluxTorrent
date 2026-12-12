@@ -3,7 +3,7 @@ package rules
 import (
 	"testing"
 
-	"github.com/jodacame/fluxtorrent/internal/config"
+	"github.com/zhangshengsheng/FluxTorrent/internal/config"
 )
 
 func mkRule(field, op, val, action string, seed *config.SeedTarget) config.Rule {

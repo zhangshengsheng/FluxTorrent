@@ -22,8 +22,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jodacame/fluxtorrent/internal/config"
-	"github.com/jodacame/fluxtorrent/internal/engine"
+	"github.com/zhangshengsheng/FluxTorrent/internal/config"
+	"github.com/zhangshengsheng/FluxTorrent/internal/engine"
 )
 
 func (s *Server) addTask(w http.ResponseWriter, r *http.Request) {

@@ -6,7 +6,7 @@ import (
 
 	"github.com/gorilla/websocket"
 
-	"github.com/jodacame/fluxtorrent/internal/engine"
+	"github.com/zhangshengsheng/FluxTorrent/internal/engine"
 )
 
 // event is a server→client WebSocket message (SPEC §7).

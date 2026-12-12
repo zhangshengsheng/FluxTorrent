@@ -30,7 +30,7 @@ import (
 
 	"github.com/anacrolix/torrent"
 
-	"github.com/jodacame/fluxtorrent/internal/config"
+	"github.com/zhangshengsheng/FluxTorrent/internal/config"
 )
 
 const (

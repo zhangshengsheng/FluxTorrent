@@ -16,10 +16,10 @@ import (
 	"syscall"
 	"time"
 
-	fluxtorrent "github.com/jodacame/fluxtorrent"
-	"github.com/jodacame/fluxtorrent/internal/api"
-	"github.com/jodacame/fluxtorrent/internal/config"
-	"github.com/jodacame/fluxtorrent/internal/engine"
+	fluxtorrent "github.com/zhangshengsheng/FluxTorrent"
+	"github.com/zhangshengsheng/FluxTorrent/internal/api"
+	"github.com/zhangshengsheng/FluxTorrent/internal/config"
+	"github.com/zhangshengsheng/FluxTorrent/internal/engine"
 )
 
 func main() {

@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jodacame/fluxtorrent/internal/access"
-	"github.com/jodacame/fluxtorrent/internal/config"
+	"github.com/zhangshengsheng/FluxTorrent/internal/access"
+	"github.com/zhangshengsheng/FluxTorrent/internal/config"
 )
 
 const testPlayerKey = "player-key-0123456789"

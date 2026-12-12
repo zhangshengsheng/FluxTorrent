@@ -9,7 +9,7 @@ import (
 
 	bolt "go.etcd.io/bbolt"
 
-	"github.com/jodacame/fluxtorrent/internal/access"
+	"github.com/zhangshengsheng/FluxTorrent/internal/access"
 )
 
 // Security holds the opt-in access-control settings (contract:

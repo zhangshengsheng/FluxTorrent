@@ -10,8 +10,8 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/jodacame/fluxtorrent/internal/access"
-	"github.com/jodacame/fluxtorrent/internal/config"
+	"github.com/zhangshengsheng/FluxTorrent/internal/access"
+	"github.com/zhangshengsheng/FluxTorrent/internal/config"
 )
 
 // securityView is the GET/PUT /api/security response.

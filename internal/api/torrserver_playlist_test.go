@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jodacame/fluxtorrent/internal/config"
-	"github.com/jodacame/fluxtorrent/internal/engine"
+	"github.com/zhangshengsheng/FluxTorrent/internal/config"
+	"github.com/zhangshengsheng/FluxTorrent/internal/engine"
 )
 
 // The playlist TorrServe hands to external players: playable files only, the

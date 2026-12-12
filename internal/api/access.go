@@ -16,8 +16,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jodacame/fluxtorrent/internal/access"
-	"github.com/jodacame/fluxtorrent/internal/config"
+	"github.com/zhangshengsheng/FluxTorrent/internal/access"
+	"github.com/zhangshengsheng/FluxTorrent/internal/config"
 )
 
 // keyPrefix carries the player key in the path, for clients that only accept a

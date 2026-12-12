@@ -1,4 +1,4 @@
-module github.com/jodacame/fluxtorrent
+module github.com/zhangshengsheng/FluxTorrent
 
 go 1.27.4
 

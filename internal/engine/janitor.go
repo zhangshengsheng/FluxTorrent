@@ -24,7 +24,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jodacame/fluxtorrent/internal/config"
+	"github.com/zhangshengsheng/FluxTorrent/internal/config"
 )
 
 const janitorInterval = 30 * time.Second

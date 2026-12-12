@@ -23,9 +23,9 @@ import (
 	"github.com/anacrolix/torrent/storage"
 	"golang.org/x/time/rate"
 
-	"github.com/jodacame/fluxtorrent/internal/classify"
-	"github.com/jodacame/fluxtorrent/internal/config"
-	"github.com/jodacame/fluxtorrent/internal/rules"
+	"github.com/zhangshengsheng/FluxTorrent/internal/classify"
+	"github.com/zhangshengsheng/FluxTorrent/internal/config"
+	"github.com/zhangshengsheng/FluxTorrent/internal/rules"
 )
 
 // ErrRejected is returned when rules or compressed-detection reject a torrent.

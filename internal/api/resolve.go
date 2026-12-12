@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jodacame/fluxtorrent/internal/engine"
+	"github.com/zhangshengsheng/FluxTorrent/internal/engine"
 )
 
 // resolveTimeout caps how long a stream request may wait for its torrent to be

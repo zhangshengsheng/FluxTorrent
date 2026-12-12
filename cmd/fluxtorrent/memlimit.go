@@ -24,7 +24,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/jodacame/fluxtorrent/internal/config"
+	"github.com/zhangshengsheng/FluxTorrent/internal/config"
 )
 
 const (
