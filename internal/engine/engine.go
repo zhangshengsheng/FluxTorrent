@@ -12,7 +12,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
@@ -1011,11 +1010,9 @@ func isPrivateInfo(t *torrent.Torrent) bool {
 	return info != nil && info.Private != nil && *info.Private
 }
 
+// isVideo reports whether a file can be handed to a player: everything that is
+// not an archive. Extensions are deliberately not an allow-list, so a .m2ts or
+// .wmv rip is offered to the player instead of being hidden as "not video".
 func isVideo(p string) bool {
-	ext := strings.ToLower(filepath.Ext(p))
-	switch ext {
-	case ".mkv", ".mp4", ".avi", ".m4v", ".ts", ".webm", ".mov":
-		return true
-	}
-	return false
+	return !classify.IsArchive(p)
 }

@@ -98,7 +98,11 @@ export function TasksView() {
   };
 
   const play = (task: TaskRecord) => {
-    const file = task.files?.find((f) => f.playable) ?? task.files?.[0];
+    // Any non-archive file is playable now, so prefer the largest one instead of
+    // the first entry (which can be a .nfo or .srt).
+    const file = [...(task.files ?? [])]
+      .filter((f) => f.playable)
+      .sort((a, b) => b.sizeBytes - a.sizeBytes)[0] ?? task.files?.[0];
     if (file) window.open(api.streamUrl(task.hash, file.index), "_blank");
   };
 

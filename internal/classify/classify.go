@@ -1,5 +1,5 @@
-// Package classify detects whether a torrent's payload is playable video or a
-// compressed/unplayable release (SPEC §6.5).
+// Package classify detects whether a torrent's payload can be handed to a player
+// (SPEC §6.5).
 package classify
 
 import (
@@ -7,12 +7,6 @@ import (
 	"regexp"
 	"strings"
 )
-
-var videoExt = map[string]bool{
-	".mkv": true, ".mp4": true, ".avi": true, ".m4v": true,
-	".ts": true, ".m2ts": true, ".mts": true, ".webm": true, ".mov": true,
-	".mpg": true, ".mpeg": true, ".wmv": true, ".flv": true, ".f4v": true, ".ogv": true,
-}
 
 var compressedExt = map[string]bool{
 	".rar": true, ".zip": true, ".7z": true, ".tar": true, ".gz": true,
@@ -33,32 +27,34 @@ type Result struct {
 	Warning  string
 }
 
-// Classify inspects the file list and decides if it is playable.
-// Rule: playable if a video extension is the dominant content by bytes;
-// compressed/unplayable if the payload is mainly archives or has no video.
+// IsArchive reports whether one file is a compressed archive or a split volume,
+// i.e. something a player cannot stream directly.
+func IsArchive(p string) bool {
+	return compressedExt[strings.ToLower(path.Ext(p))] || splitRe.MatchString(p)
+}
+
+// Classify decides whether a player can stream the payload.
+//
+// Extensions are deliberately NOT an allow-list: m2ts, mpg, wmv, ts rips and
+// whatever else a player happens to support must not be judged unplayable just
+// because FluxTorrent does not know the suffix. The payload is reported as
+// unplayable only when it is archives — all of it, or most of it by size —
+// because those a player genuinely cannot open.
 func Classify(files []File) Result {
-	var videoBytes, compressedBytes, totalBytes int64
-	hasVideo := false
+	var compressedBytes, totalBytes int64
 	for _, f := range files {
-		ext := strings.ToLower(path.Ext(f.Path))
 		totalBytes += f.Size
-		switch {
-		case videoExt[ext]:
-			hasVideo = true
-			videoBytes += f.Size
-		case compressedExt[ext] || splitRe.MatchString(f.Path):
+		if IsArchive(f.Path) {
 			compressedBytes += f.Size
 		}
 	}
 
-	if !hasVideo && compressedBytes > 0 {
+	switch {
+	case totalBytes <= 0:
+		return Result{Playable: true}
+	case compressedBytes >= totalBytes:
 		return Result{Playable: false, Warning: "This release is a compressed archive (RAR/ZIP/split) and cannot be streamed. Extract it first or pick a non-archived release."}
-	}
-	if !hasVideo {
-		return Result{Playable: false, Warning: "No playable video file found in this torrent."}
-	}
-	// Video present but archives dominate the payload.
-	if totalBytes > 0 && compressedBytes > videoBytes {
+	case compressedBytes*2 > totalBytes:
 		return Result{Playable: false, Warning: "This release is mostly compressed archives; the video content is incomplete or packed."}
 	}
 	return Result{Playable: true}
