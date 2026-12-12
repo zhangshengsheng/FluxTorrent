@@ -34,6 +34,7 @@ import (
 	"mime"
 	"net/http"
 	"net/url"
+	"os"
 	"path"
 	"regexp"
 	"strconv"
@@ -61,6 +62,19 @@ func (s *Server) registerTorrServer(mux *http.ServeMux) {
 func (s *Server) tsEcho(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	_, _ = fmt.Fprintf(w, "FluxTorrent %s (TorrServer-compatible)", Version)
+}
+
+// prefetchRequested reports whether the TSNX prefetch handshake is enabled
+// (FT_TSNX_PREFETCH=1). TSNX only submits one download at a time and advances
+// its queue after that item ends; answering "not ready" for unfinished work
+// makes it walk the whole queue at once, while every link is still recorded and
+// downloaded here in the background.
+func prefetchRequested() bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("FT_TSNX_PREFETCH"))) {
+	case "1", "true", "yes", "on":
+		return true
+	}
+	return false
 }
 
 // tsTorrentRequest is the TorrServer /torrents control body.
@@ -101,6 +115,15 @@ func (s *Server) tsTorrents(w http.ResponseWriter, r *http.Request) {
 		}
 		log.Printf("torrserver add: hash=%s name=%q files=%d reused=%v state=%s",
 			res.Hash, res.Name, len(res.Files), reused, res.State)
+		// Prefetch handshake: report "not ready" for anything still downloading so
+		// TSNX moves on to the next queued game instead of waiting. The task stays
+		// in the ledger and keeps downloading; once it is finished, TSNX's retry
+		// hits the completed record and goes straight to installing.
+		if prefetchRequested() && res.State != config.TaskCompleted {
+			log.Printf("torrserver add: prefetch mode, telling TSNX %s is not ready yet", res.Hash)
+			writeErr(w, http.StatusBadGateway, "queued on the server; retry after it has finished")
+			return
+		}
 		if info, ok := s.eng.Get(res.Hash); ok {
 			writeJSON(w, http.StatusOK, tsObject(*info))
 			return
