@@ -452,6 +452,18 @@ Submissions over the network no longer depend on the client that made them:
   and is skipped by the idle reaper, drop-after-playback and the active-torrent cap.
 - **Restarts resume** running tasks automatically, and **re-submitting is idempotent**
   (running → continues, completed → answered from the ledger at once, failed → retried).
+- **Only the web UI can cancel a task** — client `drop`/`rem` calls are ignored; cancelling stops it
+  but keeps the record, and only "delete record" erases the history.
+- **No sources yet? The task is created anyway** — submit and retry answer immediately; without
+  metadata or peers the task shows "waiting for sources" and keeps looking, starting on its own once
+  a peer appears. Failed tasks retry forever with a growing wait (1 min up to 10 min).
+- **Playability is not decided by extension** — only a payload that is archives (all of it, or most
+  of it by size) is unplayable; `.m2ts`, `.mpg`, `.wmv` or unknown suffixes go straight to the player,
+  and Play picks the largest file instead of a stray `.nfo`/`.srt`.
+- **The Tasks view names the source** — each row says magnet / torrent URL / BT hash / link and copies
+  the original (works over plain-HTTP LAN too).
+- **Cache eviction does not lie** — when the disk janitor removes a completed task's files, the task
+  drops back to failed so the next submission downloads it again instead of handing out an empty shell.
 - **Tasks view in the UI** — live progress, retry, play and delete for every ledger entry.
 - **Built for TSNX (Torrent Shop NX)** — a Switch game keeps downloading after the client
   disconnects, and tapping the same game again returns the completed task from the ledger so it
