@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   CheckCircle2,
   Ban,
   Copy,
   FileDown,
+  ListPlus,
   Loader2,
   RefreshCw,
   RotateCcw,
@@ -17,7 +18,19 @@ import { useI18n } from "@/i18n";
 import { useConfirm } from "@/components/ConfirmDialog";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { Textarea } from "@/components/ui/textarea";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { copyText, fmtSize, shortName } from "@/util";
+
+// BATCH_MAX caps one paste: anything longer is a mistake, not a real batch.
+const BATCH_MAX = 100;
 
 // linkKind names what a task was submitted with: a magnet, a .torrent URL, a
 // bare BT infohash, or something else entirely (TorrServer / API callers).
@@ -36,6 +49,15 @@ export function TasksView() {
   const confirm = useConfirm();
   const [tasks, setTasks] = useState<TaskRecord[]>([]);
   const [loading, setLoading] = useState(true);
+  const [batchOpen, setBatchOpen] = useState(false);
+  const [batchText, setBatchText] = useState("");
+  const [batchBusy, setBatchBusy] = useState(false);
+
+  // One link per line; blank lines and stray whitespace are dropped.
+  const batchLines = useMemo(
+    () => batchText.split(/\r?\n/).map((s) => s.trim()).filter(Boolean),
+    [batchText]
+  );
 
   const load = useCallback(() => {
     api
@@ -156,6 +178,40 @@ export function TasksView() {
     else toast.error(t("tasks.copyFailed"));
   };
 
+  // submitBatch feeds the pasted links to the ledger one at a time — a batch
+  // must not flood the engine with parallel adds — and reports what happened to
+  // each one: newly added, already in the ledger (idempotent reuse), or failed.
+  const submitBatch = async () => {
+    if (batchBusy) return;
+    const lines = batchLines.slice(0, BATCH_MAX);
+    if (lines.length === 0) {
+      toast.error(t("tasks.batchEmpty"));
+      return;
+    }
+    setBatchBusy(true);
+    let added = 0;
+    let reused = 0;
+    let failed = 0;
+    let firstError = "";
+    for (const link of lines) {
+      try {
+        const res = await api.submitTask(link);
+        if (res.reused) reused += 1;
+        else added += 1;
+      } catch (e) {
+        failed += 1;
+        if (!firstError) firstError = (e as Error).message;
+      }
+    }
+    setBatchBusy(false);
+    setBatchOpen(false);
+    setBatchText("");
+    load();
+    const summary = t("tasks.batchResult", { added, reused, failed });
+    if (failed > 0) toast.error(`${summary} · ${t("tasks.batchFirstError", { error: firstError })}`);
+    else toast.success(summary);
+  };
+
   return (
     <div className="flex h-full flex-col">
       <div className="flex shrink-0 items-center gap-3 border-b bg-card/60 px-4 py-3">
@@ -165,12 +221,55 @@ export function TasksView() {
         </div>
         <div className="ml-auto flex shrink-0 items-center gap-2">
           <span className="text-xs text-muted-foreground">{t("tasks.count", { n: tasks.length })}</span>
+          <Button variant="outline" size="sm" onClick={() => setBatchOpen(true)}>
+            <ListPlus data-icon="inline-start" />
+            <span className="hidden sm:inline">{t("tasks.batchAdd")}</span>
+          </Button>
           <Button variant="outline" size="sm" onClick={load}>
             <RefreshCw data-icon="inline-start" />
             <span className="hidden sm:inline">{t("tasks.refresh")}</span>
           </Button>
         </div>
       </div>
+
+      <Dialog open={batchOpen} onOpenChange={(o) => !batchBusy && setBatchOpen(o)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{t("tasks.batchTitle")}</DialogTitle>
+            <DialogDescription>{t("tasks.batchHint", { n: BATCH_MAX })}</DialogDescription>
+          </DialogHeader>
+          <div className="flex flex-col gap-1.5">
+            <Textarea
+              autoFocus
+              rows={8}
+              className="max-h-64 min-h-40 font-mono text-xs"
+              aria-label={t("tasks.batchTitle")}
+              placeholder={t("tasks.batchPlaceholder")}
+              value={batchText}
+              onChange={(e) => setBatchText(e.target.value)}
+              disabled={batchBusy}
+            />
+            <p className="text-xs text-muted-foreground">
+              {batchLines.length > BATCH_MAX
+                ? t("tasks.batchTruncated", { n: BATCH_MAX, total: batchLines.length })
+                : t("tasks.batchCount", { n: batchLines.length })}
+            </p>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setBatchOpen(false)} disabled={batchBusy}>
+              {t("confirm.cancel")}
+            </Button>
+            <Button onClick={submitBatch} disabled={batchBusy || batchLines.length === 0}>
+              {batchBusy ? (
+                <Loader2 data-icon="inline-start" className="animate-spin" />
+              ) : (
+                <ListPlus data-icon="inline-start" />
+              )}
+              {batchBusy ? t("tasks.batchSubmitting") : t("tasks.batchSubmit")}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <ScrollArea className="min-h-0 flex-1">
         <div className="p-4">
