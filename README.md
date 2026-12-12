@@ -6,6 +6,8 @@
 [![Go](https://img.shields.io/badge/Go-1.27-00ADD8?logo=go)](https://go.dev)
 [![Docker](https://img.shields.io/badge/Docker-ready-2496ED?logo=docker)](#快速开始)
 
+**简体中文** | [English](README.en.md)
+
 ---
 
 ## 它解决什么问题
