@@ -350,7 +350,7 @@ export const en: Dict = {
   // task ledger
   "nav.tasks": "Tasks",
   "tasks.title": "Task history",
-  "tasks.subtitle": "Network-submitted tasks are recorded durably: they keep running when the submitter disconnects, resume after a restart, and a repeated submission continues a running task or answers \"completed\" at once.",
+  "tasks.subtitle": "Network-submitted tasks are recorded durably: they keep running until you cancel them here, resume after a restart, and a repeated submission continues a running task or answers \"completed\" at once.",
   "tasks.empty": "No tasks yet. Submissions through the API or the compatibility layers show up here.",
   "tasks.name": "Name",
   "tasks.state": "State",
@@ -363,6 +363,9 @@ export const en: Dict = {
   "tasks.stateRunning": "Running",
   "tasks.stateCompleted": "Completed",
   "tasks.stateFailed": "Failed",
+  "tasks.stateCancelled": "Cancelled",
+  "tasks.cancel": "Cancel task",
+  "tasks.cancelConfirm": "Cancel this task? Its record stays in the history.",
   "tasks.delete": "Delete record",
   "tasks.deleteConfirm": "Delete this task record? Downloaded files are kept.",
   "tasks.deleteFiles": "Delete record and files",

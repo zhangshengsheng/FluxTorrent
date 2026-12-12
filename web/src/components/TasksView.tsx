@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { CheckCircle2, Loader2, Play, RefreshCw, RotateCcw, Trash2, XCircle } from "lucide-react";
+import { CheckCircle2, Ban, Loader2, Play, RefreshCw, RotateCcw, Trash2, XCircle } from "lucide-react";
 import { toast } from "sonner";
 import { api, type TaskRecord } from "@/api";
 import { useI18n } from "@/i18n";
@@ -36,13 +36,17 @@ export function TasksView() {
       ? t("tasks.stateCompleted")
       : s === "failed"
         ? t("tasks.stateFailed")
-        : t("tasks.stateRunning");
+        : s === "cancelled"
+          ? t("tasks.stateCancelled")
+          : t("tasks.stateRunning");
 
   const stateIcon = (s: TaskRecord["state"]) =>
     s === "completed" ? (
       <CheckCircle2 className="size-3.5 text-emerald-500" />
     ) : s === "failed" ? (
       <XCircle className="size-3.5 text-destructive" />
+    ) : s === "cancelled" ? (
+      <Ban className="size-3.5 text-muted-foreground" />
     ) : (
       <Loader2 className="size-3.5 animate-spin text-primary" />
     );
@@ -69,6 +73,24 @@ export function TasksView() {
     try {
       await api.retryTask(task.hash);
       toast.success(t("tasks.stateRunning"));
+      load();
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
+  };
+
+  // Cancelling stops the task but keeps the record: the history still shows what
+  // was submitted and that it was cancelled.
+  const cancel = async (task: TaskRecord) => {
+    const ok = await confirm({
+      title: t("tasks.cancelConfirm"),
+      confirmLabel: t("tasks.cancel"),
+      destructive: true,
+    });
+    if (!ok) return;
+    try {
+      await api.cancelTask(task.hash);
+      toast.success(t("tasks.stateCancelled"));
       load();
     } catch (e) {
       toast.error((e as Error).message);
@@ -157,6 +179,17 @@ export function TasksView() {
                           {task.state === "completed" || task.state === "running" ? (
                             <Button variant="ghost" size="icon" className="size-7" title={t("tasks.play")} onClick={() => play(task)}>
                               <Play className="size-3.5" />
+                            </Button>
+                          ) : null}
+                          {task.state === "running" ? (
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              className="size-7 hover:text-destructive"
+                              title={t("tasks.cancel")}
+                              onClick={() => cancel(task)}
+                            >
+                              <Ban className="size-3.5" />
                             </Button>
                           ) : null}
                           {task.state === "failed" ? (

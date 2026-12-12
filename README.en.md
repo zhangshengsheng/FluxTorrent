@@ -388,6 +388,7 @@ POST   /api/tasks           { "link": …, "source"?: … }  → durable, idempo
 GET    /api/tasks           → task ledger (running | completed | failed)
 GET    /api/tasks/:hash     → one task
 POST   /api/tasks/:hash/retry
+POST   /api/tasks/:hash/cancel → stop it, keeping the record as "cancelled"
 DELETE /api/tasks/:hash     (?withFiles=true)
 GET    /stream/:hash/:index → Range-capable video bytes  ← players
 GET/PUT /api/settings
@@ -410,6 +411,10 @@ Torrents submitted over the network (`POST /api/torrents`, TorrServer `add`, or
 
 - the task **keeps downloading when the submitting client disconnects** (it is pinned until
   100% and always uses disk storage);
+- **only you can cancel it**, from the Tasks view: a client `drop`/`rem`, a restart, the idle
+  sweep, the active-torrent cap or a met seed target never end a task;
+- **cancelling keeps the record** — the entry stays in the history with `"state": "cancelled"`
+  (only "delete record" removes it);
 - **restarts resume** running tasks automatically;
 - **re-submitting the same task is idempotent** — still running → it just continues (no
   restart), already completed → the ledger answers `"state": "completed"` immediately,

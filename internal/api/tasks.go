@@ -6,6 +6,7 @@ package api
 //   GET    /api/tasks                → every ledger entry, newest first
 //   GET    /api/tasks/{hash}         → one entry (404 if unknown)
 //   POST   /api/tasks/{hash}/retry   → reset a failed task and submit it again
+//   POST   /api/tasks/{hash}/cancel  → stop it, keeping the record as history
 //   DELETE /api/tasks/{hash}         → forget it (?withFiles=true deletes data)
 //
 // The same semantics apply to the compatibility layers (TorrServer add), so a
@@ -85,4 +86,16 @@ func (s *Server) deleteTask(w http.ResponseWriter, r *http.Request) {
 	_ = s.eng.DeleteTask(r.PathValue("hash"), withFiles)
 	s.hub.broadcast(event{Type: "dropped", Hash: r.PathValue("hash")})
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// cancelTask stops a running task but keeps its ledger entry, so the history of
+// what was submitted, and that it was cancelled, stays visible.
+func (s *Server) cancelTask(w http.ResponseWriter, r *http.Request) {
+	rec, ok := s.eng.CancelTask(r.PathValue("hash"))
+	if !ok {
+		writeErr(w, http.StatusNotFound, "task not found")
+		return
+	}
+	s.hub.broadcast(event{Type: "dropped", Hash: rec.Hash})
+	writeJSON(w, http.StatusOK, rec)
 }

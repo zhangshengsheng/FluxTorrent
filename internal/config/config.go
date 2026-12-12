@@ -176,6 +176,9 @@ const (
 	TaskRunning   = "running"
 	TaskCompleted = "completed"
 	TaskFailed    = "failed"
+	// TaskCancelled is set when the user stops a task from the UI. The record
+	// stays in the ledger as history — cancelling never erases it.
+	TaskCancelled = "cancelled"
 )
 
 // TaskFile is the persisted file list of a task, so a re-sent completed task can

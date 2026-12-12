@@ -351,7 +351,7 @@ export const zh: Dict = {
 
   // task ledger
   "tasks.title": "任务记录",
-  "tasks.subtitle": "通过网络提交的任务会持久留痕：提交方断开也会继续执行，重启后自动续跑，重复提交时执行中则继续、已完成则直接返回结果。",
+  "tasks.subtitle": "通过网络提交的任务会持久留痕：只有在这里取消才会停止，重启后自动续跑，重复提交时执行中则继续、已完成则直接返回结果。",
   "tasks.empty": "还没有任务记录。通过 API 或兼容接口提交的任务会出现在这里。",
   "tasks.name": "名称",
   "tasks.state": "状态",
@@ -364,6 +364,9 @@ export const zh: Dict = {
   "tasks.stateRunning": "执行中",
   "tasks.stateCompleted": "已完成",
   "tasks.stateFailed": "失败",
+  "tasks.stateCancelled": "已取消",
+  "tasks.cancel": "取消任务",
+  "tasks.cancelConfirm": "取消这个任务？记录会保留在历史里。",
   "tasks.delete": "删除记录",
   "tasks.deleteConfirm": "删除该任务记录？已下载的文件会保留。",
   "tasks.deleteFiles": "删除记录与文件",

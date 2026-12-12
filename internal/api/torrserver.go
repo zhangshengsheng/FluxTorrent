@@ -124,7 +124,7 @@ func (s *Server) tsTorrents(w http.ResponseWriter, r *http.Request) {
 		// delete them; the seed enforcer drops them once the target is met.
 		// Everything else is removed as asked.
 		if s.isSeedProtected(req.Hash) {
-			log.Printf("torrserver rem ignored: %s is seed-protected (keeps seeding)", req.Hash)
+			log.Printf("torrserver rem ignored: %s is protected (seeding target or running task)", req.Hash)
 			w.WriteHeader(http.StatusOK)
 			return
 		}
@@ -135,7 +135,7 @@ func (s *Server) tsTorrents(w http.ResponseWriter, r *http.Request) {
 
 	case "drop":
 		if s.isSeedProtected(req.Hash) {
-			log.Printf("torrserver drop ignored: %s is seed-protected (keeps seeding)", req.Hash)
+			log.Printf("torrserver drop ignored: %s is protected (seeding target or running task)", req.Hash)
 			w.WriteHeader(http.StatusOK)
 			return
 		}
@@ -175,13 +175,16 @@ func redactedLink(link string) string {
 
 var btihRe = regexp.MustCompile(`urn:btih:[0-9a-zA-Z]+`)
 
-// isSeedProtected reports whether the hash is an active torrent under a seeding
-// obligation — private auto-seed OR a `keepSeed` rule (both set KeepSeed). Such
-// torrents must survive a client drop/remove; the seed enforcer drops them only
-// once their configured ratio/time target is met.
+// isSeedProtected reports whether the hash must survive a client drop/remove.
+// Two cases: an active torrent under a seeding obligation (private auto-seed or
+// a `keepSeed` rule — both set KeepSeed), which the seed enforcer drops once the
+// ratio/time target is met; and a running network task, which only the user can
+// cancel from the UI (its ledger entry is then kept as history).
 func (s *Server) isSeedProtected(hash string) bool {
-	info, ok := s.eng.Get(hash)
-	return ok && info.KeepSeed
+	if info, ok := s.eng.Get(hash); ok && info.KeepSeed {
+		return true
+	}
+	return s.eng.IsRunningTask(hash)
 }
 
 // GET /stream/{name}?link={hash|magnet}&index={1-based}&play

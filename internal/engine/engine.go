@@ -229,6 +229,10 @@ type Engine struct {
 	mu      sync.Mutex
 	managed map[string]*managed
 
+	// taskRetry throttles re-attaching running tasks whose session vanished
+	// (tasks.go). Guarded by mu.
+	taskRetry map[string]time.Time
+
 	// Per-infohash serialization for add/drop/delete (lifecycle.go).
 	hashMu    sync.Mutex
 	hashLocks map[string]*hashLock

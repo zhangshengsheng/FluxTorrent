@@ -145,7 +145,7 @@ export interface TaskRecord {
   hash: string;
   link: string;
   name: string;
-  state: "running" | "completed" | "failed";
+  state: "running" | "completed" | "failed" | "cancelled";
   progress: number;
   sizeBytes: number;
   files?: FileInfo[];
@@ -234,6 +234,9 @@ export const api = {
     }).then((r) => j<{ task: TaskRecord; reused: boolean }>(r)),
   retryTask: (hash: string) =>
     fetch(`/api/tasks/${hash}/retry`, { method: "POST" }).then((r) => j<TaskRecord>(r)),
+  // Stop a task but keep its record: cancelling never erases the history.
+  cancelTask: (hash: string) =>
+    fetch(`/api/tasks/${hash}/cancel`, { method: "POST" }).then((r) => j<TaskRecord>(r)),
   deleteTask: (hash: string, withFiles = false) =>
     fetch(`/api/tasks/${hash}${withFiles ? "?withFiles=true" : ""}`, { method: "DELETE" }),
   getSettings: () => fetch("/api/settings").then((r) => j<Settings>(r)),

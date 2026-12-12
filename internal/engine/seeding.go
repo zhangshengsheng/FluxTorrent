@@ -112,6 +112,7 @@ func (e *Engine) enforceSeeding() {
 		seedStarted := m.seedStartedAt
 		sRatio, sMinutes := m.sRatio, m.sMinutes
 		readers := m.readers
+		task := m.task
 		m.mu.Unlock()
 
 		// Persist accounting so ratio/time survive a restart (SPEC §8).
@@ -125,7 +126,8 @@ func (e *Engine) enforceSeeding() {
 			met = true
 		}
 		// Don't cut off an active viewer; act once the target is met and idle.
-		if met && readers == 0 {
+		// A running task is left alone as well: it ends when the user cancels it.
+		if met && readers == 0 && !task {
 			if e.store.Get().Disk.DeleteAfterSeed {
 				// Free the space: private → deleted now (it managed its own
 				// window), public → kept for the grace window then removed.

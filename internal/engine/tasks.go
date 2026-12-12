@@ -30,6 +30,10 @@ import (
 
 const taskTickInterval = 3 * time.Second
 
+// taskReattachInterval is how often a running task whose session vanished may be
+// put back to work (never faster, so a dead swarm cannot spin).
+const taskReattachInterval = 30 * time.Second
+
 // startTaskWatcher launches the periodic ledger/progress loop.
 func (e *Engine) startTaskWatcher() {
 	go func() {
@@ -62,7 +66,11 @@ func (e *Engine) trackTasks() {
 		}
 		m, ok := live[rec.Hash]
 		if !ok {
-			continue // not active right now; a new submission or restart resumes it
+			// The session is gone but the ledger still says running: put it back
+			// in the background. A task only ends when the user cancels it from
+			// the UI, never because of a restart, an idle sweep or a seed target.
+			e.scheduleReattach(rec)
+			continue
 		}
 		if m.t.Info() == nil {
 			continue
@@ -145,6 +153,10 @@ func (e *Engine) SubmitTask(ctx context.Context, link, source string) (res *AddR
 
 	if found && rec.State == config.TaskCompleted {
 		log.Printf("task: %s already completed — answering from ledger", shortHash(rec.Hash))
+		// The answer is "completed" without restarting anything, but the files
+		// must still be servable if the client asks to play them: re-attach the
+		// torrent in the background so its (already complete) data can be read.
+		e.ensureActive(rec)
 		return taskResult(rec), true, nil
 	}
 	if found && rec.State == config.TaskRunning {
@@ -238,6 +250,74 @@ func (e *Engine) SubmitTask(ctx context.Context, link, source string) (res *AddR
 	return out, false, nil
 }
 
+// ensureActive re-attaches a completed task in the background so its files can
+// be streamed again. The data is already on disk, so this is a verify, not a
+// download; failure only means playback of that task is unavailable.
+func (e *Engine) ensureActive(rec config.TaskRecord) {
+	if rec.Link == "" {
+		return
+	}
+	if _, ok := e.Get(rec.Hash); ok {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
+		defer cancel()
+		if _, err := e.add(ctx, rec.Link, true); err != nil {
+			log.Printf("task: re-attach %s failed: %v", shortHash(rec.Hash), err)
+		}
+	}()
+}
+
+// scheduleReattach puts a running task whose session disappeared back to work,
+// at most once per taskReattachInterval. It is what makes "a task only ends when
+// the user cancels it" hold against restarts, sweeps and seeding targets.
+func (e *Engine) scheduleReattach(rec config.TaskRecord) {
+	now := time.Now()
+	e.mu.Lock()
+	if e.taskRetry == nil {
+		e.taskRetry = map[string]time.Time{}
+	}
+	if next, ok := e.taskRetry[rec.Hash]; ok && now.Before(next) {
+		e.mu.Unlock()
+		return
+	}
+	e.taskRetry[rec.Hash] = now.Add(taskReattachInterval)
+	e.mu.Unlock()
+	log.Printf("task: %s lost its session — re-attaching", shortHash(rec.Hash))
+	e.ensureActive(rec)
+}
+
+// CancelTask stops a running task and keeps its ledger entry as history: only an
+// explicit user action from the UI ends a task, and the record of it stays.
+// The downloaded files are left on disk unless the caller deletes them.
+func (e *Engine) CancelTask(hash string) (config.TaskRecord, bool) {
+	hash = strings.ToLower(hash)
+	rec, ok := e.store.GetTask(hash)
+	if !ok {
+		return rec, false
+	}
+	if rec.State != config.TaskRunning {
+		return rec, true // already finished: nothing to stop, history untouched
+	}
+	e.mu.Lock()
+	delete(e.taskRetry, hash)
+	e.mu.Unlock()
+	_ = e.Drop(hash) // stop the swarm work, keep what is already on disk
+	rec.State = config.TaskCancelled
+	rec.UpdatedAt = time.Now().Unix()
+	_ = e.store.SaveTask(rec)
+	log.Printf("task: %s cancelled by the user", shortHash(hash))
+	return rec, true
+}
+
+// IsRunningTask reports a task the user has not cancelled or that is not done —
+// the routes that clients can call (drop, remove) must leave these alone.
+func (e *Engine) IsRunningTask(hash string) bool {
+	rec, ok := e.store.GetTask(strings.ToLower(hash))
+	return ok && rec.State == config.TaskRunning
+}
+
 // pinTask marks an active session as a task (never disposed of before it ends).
 func (e *Engine) pinTask(hash string) {
 	e.mu.Lock()
@@ -255,6 +335,9 @@ func (e *Engine) pinTask(hash string) {
 // active right now so the UI shows live numbers.
 func (e *Engine) TaskList() []config.TaskRecord {
 	recs, _ := e.store.Tasks()
+	if recs == nil {
+		recs = []config.TaskRecord{} // JSON [] instead of null
+	}
 	for i := range recs {
 		if recs[i].State != config.TaskRunning {
 			continue

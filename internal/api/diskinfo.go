@@ -1,8 +1,6 @@
 package api
 
-import (
-	"net/http"
-)
+import "net/http"
 
 // diskInfo reports total/used/free bytes for the configured disk-cache path, so
 // the UI can show available space before saving torrents to disk (SPEC §6.1).

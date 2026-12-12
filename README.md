@@ -359,6 +359,7 @@ POST   /api/tasks           { "link": …, "source"?: … }  → 持久化、幂
 GET    /api/tasks           → 任务台账（running | completed | failed）
 GET    /api/tasks/:hash     → 单个任务
 POST   /api/tasks/:hash/retry
+POST   /api/tasks/:hash/cancel → 停止任务，记录保留为「已取消」
 DELETE /api/tasks/:hash     (?withFiles=true)
 GET    /stream/:hash/:index → 支持 Range 的视频字节  ← 播放器
 GET/PUT /api/settings
@@ -380,6 +381,9 @@ GET    /api/health
 会在开始任何工作之前先写入持久台账，因此：
 
 - 任务**在提交方断开后仍会继续下载**（它被钉住直到 100%，并且始终使用磁盘存储）；
+- **只有你在界面里取消，任务才会停**——客户端调用 `drop`／`rem` 不会停掉它，重启、空闲回收、
+  活跃种子数上限、做种目标达成也都不算取消；取消后**记录保留在历史里**，状态变为「已取消」。
+  只有「删除记录」才会真正把它从台账里抹掉；
 - **重启会自动续跑**进行中的任务；
 - **重复提交同一个任务是幂等的**——还在跑 → 继续跑（不重启），已完成 → 台账立刻返回
   `"state": "completed"`，失败 → 重试。

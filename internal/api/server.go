@@ -65,6 +65,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/tasks", s.listTasks)
 	mux.HandleFunc("GET /api/tasks/{hash}", s.getTask)
 	mux.HandleFunc("POST /api/tasks/{hash}/retry", s.retryTask)
+	mux.HandleFunc("POST /api/tasks/{hash}/cancel", s.cancelTask)
 	mux.HandleFunc("DELETE /api/tasks/{hash}", s.deleteTask)
 
 	mux.HandleFunc("GET /stream/{hash}/{index}", s.stream)
@@ -174,17 +175,26 @@ func (s *Server) getTorrent(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) dropTorrent(w http.ResponseWriter, r *http.Request) {
-	_ = s.eng.Drop(r.PathValue("hash"))
-	s.hub.broadcast(event{Type: "dropped", Hash: r.PathValue("hash")})
+	hash := r.PathValue("hash")
+	// A running task only ends when the user cancels it in the UI: a client
+	// "drop" is answered but does not stop the download.
+	if s.eng.IsRunningTask(hash) {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	_ = s.eng.Drop(hash)
+	s.hub.broadcast(event{Type: "dropped", Hash: hash})
 	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Server) deleteTorrent(w http.ResponseWriter, r *http.Request) {
 	withFiles := r.URL.Query().Get("withFiles") == "true"
-	// An explicit deletion also forgets the task ledger entry: the UI action
-	// means "forget this", unlike a client disconnect which keeps the task alive.
-	_ = s.eng.DeleteTask(r.PathValue("hash"), withFiles)
-	s.hub.broadcast(event{Type: "dropped", Hash: r.PathValue("hash")})
+	hash := r.PathValue("hash")
+	// Stopping a task never erases its history: the ledger entry is kept and
+	// marked cancelled (only DELETE /api/tasks/{hash} forgets it).
+	_, _ = s.eng.CancelTask(hash)
+	_ = s.eng.Delete(hash, withFiles)
+	s.hub.broadcast(event{Type: "dropped", Hash: hash})
 	w.WriteHeader(http.StatusNoContent)
 }
 
