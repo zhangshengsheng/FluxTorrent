@@ -464,6 +464,11 @@ Submissions over the network no longer depend on the client that made them:
   the original (works over plain-HTTP LAN too).
 - **Cache eviction does not lie** — when the disk janitor removes a completed task's files, the task
   drops back to failed so the next submission downloads it again instead of handing out an empty shell.
+- **Finished games are kept by default** — eviction and idle cleanup never remove a completed task's
+  files; the space is released only when you delete the record (and its files) from the Tasks view.
+- **"Completed" is verified first** — a repeated submission checks the bytes on disk (1% tolerance)
+  before answering completed; anything short is downloaded again instead of failing halfway through
+  an install.
 - **Tasks view in the UI** — live progress, retry, play and delete for every ledger entry.
 - **Built for TSNX (Torrent Shop NX)** — a Switch game keeps downloading after the client
   disconnects, and tapping the same game again returns the completed task from the ledger so it

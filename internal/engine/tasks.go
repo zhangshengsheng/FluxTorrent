@@ -134,11 +134,9 @@ func (e *Engine) trackTasks() {
 			rec.State = config.TaskCompleted
 			rec.Progress = 1
 			rec.CompletedAt = time.Now().Unix()
-			// Unpin: the ledger keeps the outcome, so normal lifecycle rules
-			// (seeding, idle timeout, active cap) may take over again.
-			m.mu.Lock()
-			m.task = false
-			m.mu.Unlock()
+			// Stay pinned: a finished game is kept on disk (and keeps its session)
+			// until the user deletes the record, so TSNX can install it later
+			// without downloading a byte again.
 			log.Printf("task: %s completed (%d bytes)", shortHash(rec.Hash), size)
 		}
 		_ = e.store.SaveTask(rec)
@@ -174,12 +172,27 @@ func (e *Engine) SubmitTask(ctx context.Context, link, source string) (res *AddR
 	}
 
 	if found && rec.State == config.TaskCompleted {
-		log.Printf("task: %s already completed — answering from ledger", shortHash(rec.Hash))
-		// The answer is "completed" without restarting anything, but the files
-		// must still be servable if the client asks to play them: re-attach the
-		// torrent in the background so its (already complete) data can be read.
-		e.ensureActive(rec)
-		return taskResult(rec), true, nil
+		if !e.taskDataIntact(rec) {
+			// The ledger promised a finished game but the bytes are missing or
+			// short (container killed mid-write, disk trouble, manual cleanup):
+			// answering "completed" would make TSNX install a broken package, so
+			// the task goes back to failed and is downloaded again.
+			log.Printf("task: %s ledger says completed but the data is incomplete — downloading again", shortHash(rec.Hash))
+			rec.State = config.TaskFailed
+			rec.Progress = 0
+			rec.Files = nil
+			rec.Error = "completed data is missing or incomplete"
+			rec.UpdatedAt = time.Now().Unix()
+			_ = e.store.SaveTask(rec)
+			// fall through: add it again below
+		} else {
+			log.Printf("task: %s already completed — answering from ledger", shortHash(rec.Hash))
+			// The answer is "completed" without restarting anything, but the files
+			// must still be servable if the client asks to play them: re-attach the
+			// torrent in the background so its (already complete) data can be read.
+			e.ensureActive(rec)
+			return taskResult(rec), true, nil
+		}
 	}
 	if found && rec.State == config.TaskRunning {
 		if info, ok := e.Get(rec.Hash); ok {
@@ -447,6 +460,21 @@ func (e *Engine) RetryTask(ctx context.Context, hash, source string) (*config.Ta
 	}
 	out, _ := e.store.GetTask(rec.Hash)
 	return &out, nil
+}
+
+// taskDataIntact reports whether a completed task's bytes are still on disk.
+// It compares the payload directory against the size recorded when the task
+// finished, with a 1% tolerance (filesystem block/overhead noise). Unknown
+// sizes are trusted rather than triggered into a pointless re-download.
+func (e *Engine) taskDataIntact(rec config.TaskRecord) bool {
+	if rec.SizeB <= 0 || rec.Name == "" {
+		return true
+	}
+	p, ok := e.safeDataPath(rec.Name)
+	if !ok {
+		return true
+	}
+	return dirSize(p)*100 >= rec.SizeB*99
 }
 
 // markTaskDataGone is called when the disk janitor deletes a torrent's files. A

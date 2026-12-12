@@ -110,6 +110,11 @@ func (e *Engine) enforceDiskCap() {
 		if used <= limit {
 			break
 		}
+		// A task's files are never evicted automatically: a finished game stays
+		// until the user deletes its record, so TSNX can still install it.
+		if d.hash != "" && e.taskKeepsData(d.hash) {
+			continue
+		}
 		if e.evictDiskEntry(d) {
 			used -= d.size
 			kind := "retired"
@@ -310,6 +315,14 @@ func (e *Engine) safeDataPath(name string) (string, bool) {
 		return "", false
 	}
 	return p, true
+}
+
+// taskKeepsData reports whether the hash belongs to a task (running or completed)
+// whose files must stay: a finished game is kept until the user deletes its
+// record, so cache eviction and age sweeps never remove it behind their back.
+func (e *Engine) taskKeepsData(hash string) bool {
+	rec, ok := e.store.GetTask(strings.ToLower(hash))
+	return ok && (rec.State == config.TaskCompleted || rec.State == config.TaskRunning)
 }
 
 // isActive reports whether the hash is currently a managed (running) torrent.
