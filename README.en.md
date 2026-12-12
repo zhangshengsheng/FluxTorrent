@@ -435,8 +435,8 @@ Submissions over the network no longer depend on the client that made them:
 - **Restarts resume** running tasks automatically, and **re-submitting is idempotent**
   (running → continues, completed → answered from the ledger at once, failed → retried).
 - **Tasks view in the UI** — live progress, retry, play and delete for every ledger entry.
-- **Simplified Chinese UI** (`简体中文`) — now the default locale, chosen automatically for
-  `zh-*` browsers; English and Spanish are one click away.
+- **Simplified Chinese UI** (`简体中文`) — the default language for everyone; a switch is
+  remembered per browser, with English and Spanish one click away.
 - **README is bilingual** — [简体中文](README.md) is the primary version, English lives here.
 - **Cross-platform builds** — disk-info probing split into Unix and Windows implementations, so
   the package compiles on both platforms.

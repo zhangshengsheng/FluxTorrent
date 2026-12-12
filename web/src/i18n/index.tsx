@@ -27,14 +27,12 @@ export const LOCALES: Locale[] = [
 
 const STORAGE_KEY = "ft_lang";
 
+// Simplified Chinese is the default for everyone; the language switcher is the
+// only thing that changes it, and that choice is remembered per browser.
 function detect(): string {
   const saved = localStorage.getItem(STORAGE_KEY);
   if (saved && LOCALES.some((l) => l.code === saved)) return saved;
-  const nav = navigator.language.toLowerCase();
-  // zh-CN / zh-TW / zh-HK all land on the Simplified dictionary for now.
-  if (nav.startsWith("zh")) return "zh";
-  const short = nav.slice(0, 2);
-  return LOCALES.some((l) => l.code === short) ? short : "zh";
+  return "zh";
 }
 
 interface I18nCtx {
