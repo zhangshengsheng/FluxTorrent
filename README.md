@@ -376,11 +376,16 @@ Full endpoint mapping and the list of clients that work unchanged:
 Base: `http://<host>:7001`. Native, documented surface (prefer this for new integrations):
 
 ```
-POST   /api/torrents        { "link": "magnet:…" | "infohash" }
+POST   /api/torrents        { "link": "magnet:…" | "infohash" }   (recorded in the task ledger)
 GET    /api/torrents        → list with live stats
 GET    /api/torrents/:hash  → one torrent (stats, files, clients)
 POST   /api/torrents/:hash/drop
 DELETE /api/torrents/:hash  (?withFiles=true)
+POST   /api/tasks           { "link": …, "source"?: … }  → durable, idempotent submission
+GET    /api/tasks           → task ledger (running | completed | failed)
+GET    /api/tasks/:hash     → one task
+POST   /api/tasks/:hash/retry
+DELETE /api/tasks/:hash     (?withFiles=true)
 GET    /stream/:hash/:index → Range-capable video bytes  ← players
 GET/PUT /api/settings
 GET    /api/settings/env    → settings fixed by FT_* variables { locked:[{field,env}] }
@@ -394,6 +399,18 @@ GET    /api/health
 ```
 
 The stream URL is **stable and token-free** so saved player URLs survive restarts.
+
+### Task ledger
+
+Torrents submitted over the network (`POST /api/torrents`, TorrServer `add`, or
+`POST /api/tasks`) are written to a durable ledger before any work starts, so:
+
+- the task **keeps downloading when the submitting client disconnects** (it is pinned until
+  100% and always uses disk storage);
+- **restarts resume** running tasks automatically;
+- **re-submitting the same task is idempotent** — still running → it just continues (no
+  restart), already completed → the ledger answers `"state": "completed"` immediately,
+  failed → it is retried.
 
 ## Building from source
 
@@ -425,7 +442,7 @@ persistence · Docker.
 - [x] RAM ring buffer + disk mode, compressed detection, no-peers timeout
 - [x] Per-source rules + `keepSeed` ratio/time enforcement
 - [x] Private-tracker auto-detection & smart seeding
-- [x] Web UI (sortable table, resizable panels, rules editor, settings, i18n es/en)
+- [x] Web UI (sortable table, resizable panels, rules editor, settings, i18n es/en/zh)
 - [x] TorrServer / Stremio / torrent2http compatibility · speed/network controls
 - [ ] More languages · per-torrent storage override in the UI · metrics endpoint
 

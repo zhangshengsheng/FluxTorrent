@@ -89,13 +89,16 @@ func (s *Server) tsTorrents(w http.ResponseWriter, r *http.Request) {
 	case "add":
 		ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
 		defer cancel()
-		res, err := s.eng.Add(ctx, req.Link)
+		// Task submission: recorded durably, resumed on restart, and answered
+		// idempotently for a repeated add (running → continue, completed → done).
+		res, reused, err := s.eng.SubmitTask(ctx, req.Link, "torrserver")
 		if err != nil {
 			log.Printf("torrserver add failed: link=%s err=%v", redactedLink(req.Link), err)
 			writeErr(w, http.StatusBadGateway, err.Error())
 			return
 		}
-		log.Printf("torrserver add: hash=%s name=%q files=%d", res.Hash, res.Name, len(res.Files))
+		log.Printf("torrserver add: hash=%s name=%q files=%d reused=%v state=%s",
+			res.Hash, res.Name, len(res.Files), reused, res.State)
 		if info, ok := s.eng.Get(res.Hash); ok {
 			writeJSON(w, http.StatusOK, tsObject(*info))
 			return
@@ -446,6 +449,7 @@ func tsAddResult(res *engine.AddResult) map[string]any {
 	return map[string]any{
 		"title": res.Name, "name": res.Name, "hash": res.Hash,
 		"stat": 4, "stat_string": "Torrent working", "file_stats": files,
+		"task_state": res.State,
 	}
 }
 

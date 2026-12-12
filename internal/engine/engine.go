@@ -52,6 +52,10 @@ type AddResult struct {
 	Files    []File   `json:"files"`
 	Playable bool     `json:"playable"`
 	Warnings []string `json:"warnings"`
+	// State/CompletedAt are set on the task path (SubmitTask): "running" for an
+	// accepted task, "completed" when the ledger already had it finished.
+	State       string `json:"state,omitempty"`
+	CompletedAt int64  `json:"completedAt,omitempty"`
 }
 
 // Stats is a live snapshot for one torrent (SPEC §7).
@@ -107,6 +111,10 @@ type managed struct {
 	addedAt  time.Time
 	played   time.Time
 	keepSeed bool
+	// task marks a network-submitted task: it must finish even with no reader,
+	// so drop-after-playback, the idle reaper and the active cap leave it alone
+	// (tasks.go).
+	task     bool
 	sRatio   float64
 	sMinutes int
 	private  bool
@@ -286,6 +294,7 @@ func New(store *config.Store) (*Engine, error) {
 	e.ApplyRateLimits(cfg.Net)
 	e.startSeedEnforcer() // keepSeed ratio/time enforcement (SPEC §6.4)
 	e.startJanitor()      // disk retention: auto-free space + cap (SPEC §6.1)
+	e.startTaskWatcher()  // network task ledger: progress + completion (tasks.go)
 	return e, nil
 }
 
@@ -361,6 +370,12 @@ func (e *Engine) storageFor(mode string) storage.ClientImpl {
 // Add ingests a magnet/infohash, applies rules, waits for metadata, classifies
 // the payload and registers the torrent. Idempotent (SPEC §5).
 func (e *Engine) Add(ctx context.Context, link string) (*AddResult, error) {
+	return e.add(ctx, link, false)
+}
+
+// add is Add with an internal task flag. A task submission (task=true) forces
+// disk storage and pins the session until it finishes (tasks.go).
+func (e *Engine) add(ctx context.Context, link string, task bool) (*AddResult, error) {
 	cfg := e.store.Get()
 
 	var spec *torrent.TorrentSpec
@@ -411,6 +426,14 @@ func (e *Engine) Add(ctx context.Context, link string) (*AddResult, error) {
 	mode := cfg.Cache.Mode
 	if dec.ForceMode != "" {
 		mode = dec.ForceMode
+	}
+	// A network task is recorded in the ledger and must reach 100%; a bounded RAM
+	// ring buffer discards what it already fetched, so tasks always land on disk.
+	// That holds for a completed task too: replaying it must reuse its files.
+	taskRec, hasTaskRec := e.store.GetTask(hash0)
+	isTask := task || (hasTaskRec && taskRec.State == config.TaskRunning)
+	if isTask || hasTaskRec {
+		mode = "disk"
 	}
 	spec.Storage = e.storageFor(mode)
 	// After the rules: they match on the link's own tracker, not on ours.
@@ -483,7 +506,7 @@ func (e *Engine) Add(ctx context.Context, link string) (*AddResult, error) {
 		t: t, hash: hash, link: link, mode: mode,
 		addedAt: time.Now(), lastSampleT: time.Now(),
 		keepSeed: dec.KeepSeed, sRatio: dec.SeedRatio, sMinutes: dec.SeedMinutes,
-		private: isPrivate,
+		private: isPrivate, task: isTask,
 	}
 	// Carry forward persisted ratio accounting so restarts don't reset progress
 	// toward the seed target (SPEC §8).
@@ -565,7 +588,7 @@ func (e *Engine) enforceActiveLimitLocked(max int) {
 	var idle []cand
 	for h, m := range e.managed {
 		m.mu.Lock()
-		busy := m.readers > 0 || m.keepSeed
+		busy := m.readers > 0 || m.keepSeed || m.task
 		last := m.played
 		if last.IsZero() {
 			last = m.addedAt

@@ -33,12 +33,13 @@ import { Sidebar, type Filter } from "@/components/Sidebar";
 import { TorrentTable } from "@/components/TorrentTable";
 import { DetailPanel } from "@/components/DetailPanel";
 import { RulesEditor } from "@/components/RulesEditor";
+import { TasksView } from "@/components/TasksView";
 import { SettingsView } from "@/components/settings/SettingsView";
 import { StatusBar, type DiskInfo } from "@/components/StatusBar";
 
-export type View = "library" | "rules" | "settings";
+export type View = "library" | "tasks" | "rules" | "settings";
 
-const VIEWS: View[] = ["library", "rules", "settings"];
+const VIEWS: View[] = ["library", "tasks", "rules", "settings"];
 
 export default function App({
   authEnabled = false,
@@ -99,7 +100,8 @@ export default function App({
     try {
       const res = await api.add(v);
       setLink("");
-      if (res.warnings?.length) toast.warning(res.warnings[0]);
+      if (res.state === "completed") toast.success(t("toast.alreadyCompleted", { name: shortName(res.name) }));
+      else if (res.warnings?.length) toast.warning(res.warnings[0]);
       else toast.success(t("toast.added", { name: shortName(res.name) }));
       api.list().then(ingest).catch(() => {});
     } catch (e) {
@@ -178,7 +180,9 @@ export default function App({
   );
 
   const mainView =
-    view === "rules" ? (
+    view === "tasks" ? (
+      <TasksView />
+    ) : view === "rules" ? (
       <RulesEditor />
     ) : view === "settings" ? (
       <SettingsView section={route[1]} onSection={(id) => navigate("settings", id)} />

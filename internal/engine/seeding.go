@@ -55,7 +55,7 @@ func (e *Engine) reapIdle() {
 		if last.IsZero() {
 			last = m.addedAt
 		}
-		idle := m.readers == 0 && !m.keepSeed && last.Before(cutoff)
+		idle := m.readers == 0 && !m.keepSeed && !m.task && last.Before(cutoff)
 		it := idleT{hash: h, disk: m.mode == "disk", private: m.private}
 		m.mu.Unlock()
 		if idle {

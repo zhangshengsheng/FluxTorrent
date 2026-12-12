@@ -134,6 +134,27 @@ export interface AddResult {
   files: FileInfo[];
   playable: boolean;
   warnings: string[];
+  // Set on the task path: "running" when accepted, "completed" when the durable
+  // ledger already had the task finished (the answer came without restarting it).
+  state?: string;
+  completedAt?: number;
+}
+
+// Durable network-task ledger entry (mirrors config.TaskRecord).
+export interface TaskRecord {
+  hash: string;
+  link: string;
+  name: string;
+  state: "running" | "completed" | "failed";
+  progress: number;
+  sizeBytes: number;
+  files?: FileInfo[];
+  source?: string;
+  error?: string;
+  attempts: number;
+  createdAt: number;
+  updatedAt: number;
+  completedAt?: number;
 }
 
 export type RuleField = "indexer" | "tracker" | "name";
@@ -201,6 +222,20 @@ export const api = {
   drop: (hash: string) => fetch(`/api/torrents/${hash}/drop`, { method: "POST" }),
   remove: (hash: string, withFiles: boolean) =>
     fetch(`/api/torrents/${hash}${withFiles ? "?withFiles=true" : ""}`, { method: "DELETE" }),
+
+  // Durable task ledger: submissions survive the client going away or a restart,
+  // and a repeated submission is answered idempotently by the server.
+  tasks: () => fetch("/api/tasks").then((r) => j<TaskRecord[]>(r)),
+  submitTask: (link: string, source = "api") =>
+    fetch("/api/tasks", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ link, source }),
+    }).then((r) => j<{ task: TaskRecord; reused: boolean }>(r)),
+  retryTask: (hash: string) =>
+    fetch(`/api/tasks/${hash}/retry`, { method: "POST" }).then((r) => j<TaskRecord>(r)),
+  deleteTask: (hash: string, withFiles = false) =>
+    fetch(`/api/tasks/${hash}${withFiles ? "?withFiles=true" : ""}`, { method: "DELETE" }),
   getSettings: () => fetch("/api/settings").then((r) => j<Settings>(r)),
   // Settings that FT_* variables override at every boot (field = JSON path).
   getSettingsEnv: () =>

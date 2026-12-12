@@ -338,7 +338,7 @@ func (e *Engine) release(m *managed, gen uint64) {
 	disk := m.mode == "disk"
 	// keepSeed / global seeding retains it — the seed enforcer disposes of it
 	// once its target is met.
-	dispose := !m.keepSeed && !cfg.Seed.Enabled &&
+	dispose := !m.task && !m.keepSeed && !cfg.Seed.Enabled &&
 		((disk && cfg.Disk.DeleteAfterPlayback) || (!disk && cfg.Seed.DropAfterPlayback))
 	if dispose {
 		m.releasing = true

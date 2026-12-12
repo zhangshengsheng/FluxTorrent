@@ -8,6 +8,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { es } from "./locales/es";
 import { en } from "./locales/en";
+import { zh } from "./locales/zh";
 
 export type Dict = Record<string, string>;
 
@@ -19,8 +20,9 @@ export interface Locale {
 
 // Registry of available languages (order = switcher order).
 export const LOCALES: Locale[] = [
-  { code: "es", name: "Español", dict: es },
+  { code: "zh", name: "简体中文", dict: zh },
   { code: "en", name: "English", dict: en },
+  { code: "es", name: "Español", dict: es },
 ];
 
 const STORAGE_KEY = "ft_lang";
@@ -28,8 +30,11 @@ const STORAGE_KEY = "ft_lang";
 function detect(): string {
   const saved = localStorage.getItem(STORAGE_KEY);
   if (saved && LOCALES.some((l) => l.code === saved)) return saved;
-  const nav = navigator.language.slice(0, 2).toLowerCase();
-  return LOCALES.some((l) => l.code === nav) ? nav : "es";
+  const nav = navigator.language.toLowerCase();
+  // zh-CN / zh-TW / zh-HK all land on the Simplified dictionary for now.
+  if (nav.startsWith("zh")) return "zh";
+  const short = nav.slice(0, 2);
+  return LOCALES.some((l) => l.code === short) ? short : "zh";
 }
 
 interface I18nCtx {

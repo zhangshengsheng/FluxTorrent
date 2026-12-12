@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/url"
 	"os"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -165,9 +166,47 @@ var (
 	bSettings = []byte("settings")
 	bRules    = []byte("rules")
 	bTorrents = []byte("torrents")
+	bTasks    = []byte("tasks")
 	kSettings = []byte("current")
 	kRules    = []byte("current")
 )
+
+// Task states persisted in the task ledger.
+const (
+	TaskRunning   = "running"
+	TaskCompleted = "completed"
+	TaskFailed    = "failed"
+)
+
+// TaskFile is the persisted file list of a task, so a re-sent completed task can
+// be answered without touching the swarm again.
+type TaskFile struct {
+	Index    int    `json:"index"`
+	Path     string `json:"path"`
+	SizeB    int64  `json:"sizeBytes"`
+	Playable bool   `json:"playable"`
+}
+
+// TaskRecord is the durable ledger entry for a torrent submitted over the
+// network (native API, TorrServer, Stremio). Unlike TorrentRecord — which only
+// carries resume/seed bookkeeping — it records the *outcome* of the work, so a
+// task keeps running when the submitting client goes away, is resumed after a
+// restart, and can answer "already completed" to a repeated submission.
+type TaskRecord struct {
+	Hash        string     `json:"hash"`
+	Link        string     `json:"link"` // as submitted (never overwritten by a bare hash)
+	Name        string     `json:"name"`
+	State       string     `json:"state"` // running | completed | failed
+	Progress    float64    `json:"progress"`
+	SizeB       int64      `json:"sizeBytes"`
+	Files       []TaskFile `json:"files,omitempty"`
+	Source      string     `json:"source,omitempty"` // api | torrserver | stremio
+	Error       string     `json:"error,omitempty"`
+	Attempts    int        `json:"attempts"`
+	CreatedAt   int64      `json:"createdAt"`
+	UpdatedAt   int64      `json:"updatedAt"`
+	CompletedAt int64      `json:"completedAt,omitempty"`
+}
 
 // TorrentRecord is the persisted resume/seed state (SPEC §8).
 type TorrentRecord struct {
@@ -205,7 +244,7 @@ func Open(path string) (*Store, error) {
 	}
 	s := &Store{db: db}
 	if err := db.Update(func(tx *bolt.Tx) error {
-		for _, b := range [][]byte{bSettings, bRules, bTorrents} {
+		for _, b := range [][]byte{bSettings, bRules, bTorrents, bTasks} {
 			if _, err := tx.CreateBucketIfNotExists(b); err != nil {
 				return err
 			}
@@ -337,6 +376,58 @@ func (s *Store) GetTorrent(hash string) (TorrentRecord, bool) {
 func (s *Store) DeleteTorrent(hash string) error {
 	return s.db.Update(func(tx *bolt.Tx) error {
 		return tx.Bucket(bTorrents).Delete([]byte(hash))
+	})
+}
+
+// Tasks returns every task ledger entry, newest first.
+func (s *Store) Tasks() ([]TaskRecord, error) {
+	var recs []TaskRecord
+	err := s.db.View(func(tx *bolt.Tx) error {
+		return tx.Bucket(bTasks).ForEach(func(_, v []byte) error {
+			var r TaskRecord
+			if err := json.Unmarshal(v, &r); err != nil {
+				return nil // skip corrupt entries
+			}
+			recs = append(recs, r)
+			return nil
+		})
+	})
+	sort.Slice(recs, func(i, j int) bool { return recs[i].CreatedAt > recs[j].CreatedAt })
+	return recs, err
+}
+
+// SaveTask upserts a task ledger entry.
+func (s *Store) SaveTask(r TaskRecord) error {
+	out, err := json.Marshal(r)
+	if err != nil {
+		return err
+	}
+	return s.db.Update(func(tx *bolt.Tx) error {
+		return tx.Bucket(bTasks).Put([]byte(r.Hash), out)
+	})
+}
+
+// GetTask returns a ledger entry by hash (ok=false if absent).
+func (s *Store) GetTask(hash string) (TaskRecord, bool) {
+	var r TaskRecord
+	found := false
+	_ = s.db.View(func(tx *bolt.Tx) error {
+		raw := tx.Bucket(bTasks).Get([]byte(hash))
+		if raw == nil {
+			return nil
+		}
+		if json.Unmarshal(raw, &r) == nil {
+			found = true
+		}
+		return nil
+	})
+	return r, found
+}
+
+// DeleteTask removes a ledger entry.
+func (s *Store) DeleteTask(hash string) error {
+	return s.db.Update(func(tx *bolt.Tx) error {
+		return tx.Bucket(bTasks).Delete([]byte(hash))
 	})
 }
 

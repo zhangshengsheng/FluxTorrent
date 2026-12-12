@@ -53,6 +53,9 @@ func main() {
 
 	// Resume keepSeed torrents so sharing survives restarts (SPEC §6.4).
 	go eng.ResumeKeepSeed(context.Background())
+	// Resume network tasks that were still running when we stopped, so a restart
+	// never loses work a client submitted (tasks.go).
+	go eng.ResumeTasks(context.Background())
 
 	cfg := store.Get()
 	addr := net.JoinHostPort(cfg.Net.ListenHost, strconv.Itoa(cfg.Net.ListenPort))

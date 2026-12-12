@@ -1,0 +1,386 @@
+package engine
+
+// Network task ledger (durable, idempotent, no client dependency).
+//
+// A "task" is a torrent submitted over the network — native POST /api/torrents,
+// TorrServer POST /torrents {action:add}, Stremio, or POST /api/tasks. The
+// semantics are deliberately different from a player stream:
+//
+//   - The task is recorded in bbolt the moment it is accepted (TASK ledger), so
+//     it survives restarts and the submitting client going away.
+//   - It keeps downloading to completion even when nobody is reading it: the
+//     engine pins it (see managed.task) so drop-after-playback, the idle reaper
+//     and the active-torrent cap never dispose of it while it runs.
+//   - Tasks always use disk storage: a bounded RAM ring buffer discards old
+//     pieces, so a task could never reach 100% in RAM.
+//   - Submitting the same task again is idempotent: running → "keep going"
+//     (nothing restarts), completed → answered from the ledger immediately,
+//     failed → retried.
+//   - On startup, running tasks are resumed (ResumeTasks).
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"strings"
+	"time"
+
+	"github.com/jodacame/fluxtorrent/internal/config"
+)
+
+const taskTickInterval = 3 * time.Second
+
+// startTaskWatcher launches the periodic ledger/progress loop.
+func (e *Engine) startTaskWatcher() {
+	go func() {
+		t := time.NewTicker(taskTickInterval)
+		defer t.Stop()
+		for range t.C {
+			e.trackTasks()
+		}
+	}()
+}
+
+// trackTasks updates the ledger with live progress and flips a running task to
+// completed once its content is fully on disk. It also resumes DownloadAll for
+// a task that has no reader (after a restart, or once playback stops).
+func (e *Engine) trackTasks() {
+	recs, err := e.store.Tasks()
+	if err != nil {
+		return
+	}
+	e.mu.Lock()
+	live := make(map[string]*managed, len(e.managed))
+	for h, m := range e.managed {
+		live[h] = m
+	}
+	e.mu.Unlock()
+
+	for _, rec := range recs {
+		if rec.State != config.TaskRunning {
+			continue
+		}
+		m, ok := live[rec.Hash]
+		if !ok {
+			continue // not active right now; a new submission or restart resumes it
+		}
+		if m.t.Info() == nil {
+			continue
+		}
+		size := m.t.Length()
+		done := m.t.BytesCompleted()
+
+		m.mu.Lock()
+		idle := m.readers == 0
+		all := m.downloadAllSet
+		if idle && !all {
+			m.downloadAllSet = true
+		}
+		m.mu.Unlock()
+		if idle && !all {
+			// Nobody is playing: fetch every piece so the task can finish.
+			m.t.DownloadAll()
+		}
+
+		progress := 0.0
+		if size > 0 {
+			progress = float64(done) / float64(size)
+			if progress > 1 {
+				progress = 1
+			}
+		}
+		completed := size > 0 && done >= size
+		changed := completed || progress-rec.Progress >= 0.01 || rec.Name == "" || rec.SizeB != size
+		if !changed {
+			continue
+		}
+		rec.Progress = progress
+		rec.SizeB = size
+		if rec.Name == "" {
+			rec.Name = m.t.Name()
+		}
+		rec.UpdatedAt = time.Now().Unix()
+		if completed {
+			rec.State = config.TaskCompleted
+			rec.Progress = 1
+			rec.CompletedAt = time.Now().Unix()
+			// Unpin: the ledger keeps the outcome, so normal lifecycle rules
+			// (seeding, idle timeout, active cap) may take over again.
+			m.mu.Lock()
+			m.task = false
+			m.mu.Unlock()
+			log.Printf("task: %s completed (%d bytes)", shortHash(rec.Hash), size)
+		}
+		_ = e.store.SaveTask(rec)
+	}
+}
+
+// SubmitTask accepts a network-submitted torrent and returns its result.
+// reused reports that the answer came from the ledger without restarting
+// anything (already running, or already completed).
+func (e *Engine) SubmitTask(ctx context.Context, link, source string) (res *AddResult, reused bool, err error) {
+	link = strings.TrimSpace(link)
+	if link == "" {
+		return nil, false, fmt.Errorf("empty link")
+	}
+
+	// Best-effort hash before adding, so a repeated submission is recognized
+	// without touching the swarm. An HTTP .torrent URL cannot be hashed without
+	// fetching it, so that case falls back to matching the submitted link.
+	hash := taskHashFromLink(link)
+	var rec config.TaskRecord
+	found := false
+	if hash != "" {
+		rec, found = e.store.GetTask(strings.ToLower(hash))
+	} else {
+		if all, e2 := e.store.Tasks(); e2 == nil {
+			for _, r := range all {
+				if r.Link == link {
+					rec, found = r, true
+					break
+				}
+			}
+		}
+	}
+
+	if found && rec.State == config.TaskCompleted {
+		log.Printf("task: %s already completed — answering from ledger", shortHash(rec.Hash))
+		return taskResult(rec), true, nil
+	}
+	if found && rec.State == config.TaskRunning {
+		if info, ok := e.Get(rec.Hash); ok {
+			return resultFromInfo(info), true, nil
+		}
+		// Recorded but no longer active (restart, drop): fall through and resume.
+	}
+
+	out, aerr := e.add(ctx, link, true)
+	if aerr != nil {
+		// Leave a trace even for a first attempt: a failed task can be retried
+		// (POST /api/tasks/{hash}/retry) and answers "failed" to a re-submission.
+		if !found && hash != "" {
+			rec = config.TaskRecord{Hash: hash, Link: link, CreatedAt: time.Now().Unix()}
+			found = true
+		}
+		if found {
+			rec.State = config.TaskFailed
+			rec.Error = aerr.Error()
+			rec.Attempts++
+			rec.UpdatedAt = time.Now().Unix()
+			_ = e.store.SaveTask(rec)
+			log.Printf("task: %s failed: %v", shortHash(rec.Hash), aerr)
+		}
+		return nil, false, aerr
+	}
+
+	// Ledger upsert. A bare hash never replaces a stored magnet/URL: the latter
+	// carries the trackers (and private passkeys) a later resume needs.
+	now := time.Now().Unix()
+	nr := config.TaskRecord{
+		Hash:      out.Hash,
+		Link:      link,
+		Name:      out.Name,
+		State:     config.TaskRunning,
+		SizeB:     totalSize(out.Files),
+		Files:     toTaskFiles(out.Files),
+		Source:    source,
+		Attempts:  1,
+		CreatedAt: now,
+		UpdatedAt: now,
+	}
+	if found {
+		nr.CreatedAt = rec.CreatedAt
+		nr.Attempts = rec.Attempts + 1
+		nr.CompletedAt = 0
+		nr.Error = ""
+		if isBareInfoHash(link) && rec.Link != "" {
+			nr.Link = rec.Link
+		}
+	}
+	if nr.CreatedAt == 0 {
+		nr.CreatedAt = now
+	}
+	if info, ok := e.Get(out.Hash); ok {
+		nr.Progress = info.Stats.Progress
+		nr.SizeB = info.SizeB
+		if len(nr.Files) == 0 {
+			nr.Files = toTaskFiles(info.Files)
+		}
+		if nr.SizeB > 0 && nr.Progress >= 0.999 {
+			// Already complete (a resumed/re-added task): record it as done now.
+			nr.State = config.TaskCompleted
+			nr.Progress = 1
+			nr.CompletedAt = now
+			out.State = config.TaskCompleted
+			out.CompletedAt = now
+		}
+	}
+	_ = e.store.SaveTask(nr)
+
+	// A session that was already streaming in RAM cannot reach 100% (the ring
+	// buffer discards old pieces), so promote it to a disk task. Playback reconnects
+	// on its own; the ledger entry above already forces disk on the next add.
+	if info, ok := e.Get(out.Hash); ok && info.Mode == "ram" {
+		if err := e.Drop(out.Hash); err == nil {
+			if promoted, err := e.add(ctx, link, true); err == nil {
+				out = promoted
+			} else {
+				log.Printf("task: promote %s to disk failed: %v", shortHash(out.Hash), err)
+			}
+		}
+	}
+	// Pin the live session: nobody is reading it, but it must not be released.
+	e.pinTask(out.Hash)
+
+	if out.State == "" {
+		out.State = config.TaskRunning
+	}
+	return out, false, nil
+}
+
+// pinTask marks an active session as a task (never disposed of before it ends).
+func (e *Engine) pinTask(hash string) {
+	e.mu.Lock()
+	m := e.managed[hash]
+	e.mu.Unlock()
+	if m == nil {
+		return
+	}
+	m.mu.Lock()
+	m.task = true
+	m.mu.Unlock()
+}
+
+// TaskList returns every ledger entry, refreshing progress for the ones that are
+// active right now so the UI shows live numbers.
+func (e *Engine) TaskList() []config.TaskRecord {
+	recs, _ := e.store.Tasks()
+	for i := range recs {
+		if recs[i].State != config.TaskRunning {
+			continue
+		}
+		if info, ok := e.Get(recs[i].Hash); ok {
+			recs[i].Progress = info.Stats.Progress
+			recs[i].SizeB = info.SizeB
+		}
+	}
+	return recs
+}
+
+// TaskGet returns one ledger entry (live progress when active).
+func (e *Engine) TaskGet(hash string) (config.TaskRecord, bool) {
+	rec, ok := e.store.GetTask(strings.ToLower(hash))
+	if !ok {
+		return rec, false
+	}
+	if rec.State == config.TaskRunning {
+		if info, ok := e.Get(rec.Hash); ok {
+			rec.Progress = info.Stats.Progress
+			rec.SizeB = info.SizeB
+		}
+	}
+	return rec, true
+}
+
+// DeleteTask stops the torrent and forgets the ledger entry.
+func (e *Engine) DeleteTask(hash string, withFiles bool) error {
+	hash = strings.ToLower(hash)
+	_ = e.Delete(hash, withFiles)
+	return e.store.DeleteTask(hash)
+}
+
+// RetryTask resets a failed task and submits it again.
+func (e *Engine) RetryTask(ctx context.Context, hash, source string) (*config.TaskRecord, error) {
+	rec, ok := e.store.GetTask(strings.ToLower(hash))
+	if !ok {
+		return nil, fmt.Errorf("task not found")
+	}
+	if rec.State == config.TaskCompleted {
+		return &rec, nil
+	}
+	if _, _, err := e.SubmitTask(ctx, rec.Link, source); err != nil {
+		return nil, err
+	}
+	out, _ := e.store.GetTask(rec.Hash)
+	return &out, nil
+}
+
+// ResumeTasks re-adds running tasks on startup so a restart never loses work.
+func (e *Engine) ResumeTasks(ctx context.Context) {
+	recs, err := e.store.Tasks()
+	if err != nil {
+		return
+	}
+	for _, r := range recs {
+		if r.State != config.TaskRunning {
+			continue
+		}
+		actx, cancel := context.WithTimeout(ctx, 120*time.Second)
+		if _, _, err := e.SubmitTask(actx, r.Link, r.Source); err != nil {
+			log.Printf("resume task %s: %v", shortHash(r.Hash), err)
+		}
+		cancel()
+	}
+}
+
+// taskHashFromLink extracts the infohash without any network I/O. An HTTP
+// .torrent URL returns "" (its metadata is only known after fetching it).
+func taskHashFromLink(link string) string {
+	if isHTTPURL(link) {
+		return ""
+	}
+	spec, err := specFromLink(link)
+	if err != nil {
+		return ""
+	}
+	return spec.InfoHash.HexString()
+}
+
+func resultFromInfo(info *Info) *AddResult {
+	playable := false
+	for _, f := range info.Files {
+		if f.Playable {
+			playable = true
+			break
+		}
+	}
+	return &AddResult{
+		Hash: info.Hash, Name: info.Name, Files: info.Files,
+		Playable: playable, State: config.TaskRunning,
+	}
+}
+
+// taskResult answers a repeated submission of an already-completed task from
+// the ledger, without re-adding the torrent.
+func taskResult(rec config.TaskRecord) *AddResult {
+	files := make([]File, 0, len(rec.Files))
+	playable := false
+	for _, f := range rec.Files {
+		files = append(files, File{Index: f.Index, Path: f.Path, SizeB: f.SizeB, Playable: f.Playable})
+		if f.Playable {
+			playable = true
+		}
+	}
+	return &AddResult{
+		Hash: rec.Hash, Name: rec.Name, Files: files, Playable: playable,
+		State: config.TaskCompleted, CompletedAt: rec.CompletedAt,
+	}
+}
+
+func toTaskFiles(files []File) []config.TaskFile {
+	out := make([]config.TaskFile, 0, len(files))
+	for _, f := range files {
+		out = append(out, config.TaskFile{
+			Index: f.Index, Path: f.Path, SizeB: f.SizeB, Playable: f.Playable,
+		})
+	}
+	return out
+}
+
+func totalSize(files []File) int64 {
+	var n int64
+	for _, f := range files {
+		n += f.SizeB
+	}
+	return n
+}

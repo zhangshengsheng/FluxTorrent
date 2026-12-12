@@ -60,6 +60,13 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/torrents/{hash}/drop", s.dropTorrent)
 	mux.HandleFunc("DELETE /api/torrents/{hash}", s.deleteTorrent)
 
+	// Network task ledger: durable, idempotent submissions (tasks.go in engine).
+	mux.HandleFunc("POST /api/tasks", s.addTask)
+	mux.HandleFunc("GET /api/tasks", s.listTasks)
+	mux.HandleFunc("GET /api/tasks/{hash}", s.getTask)
+	mux.HandleFunc("POST /api/tasks/{hash}/retry", s.retryTask)
+	mux.HandleFunc("DELETE /api/tasks/{hash}", s.deleteTask)
+
 	mux.HandleFunc("GET /stream/{hash}/{index}", s.stream)
 
 	mux.HandleFunc("GET /api/settings", s.getSettings)
@@ -132,7 +139,10 @@ func (s *Server) addTorrent(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
 	defer cancel()
 
-	res, err := s.eng.Add(ctx, body.Link)
+	// Every network submission is recorded in the durable task ledger: it keeps
+	// running when this client goes away, and a repeated submission is answered
+	// idempotently (running → continue, completed → answered at once).
+	res, reused, err := s.eng.SubmitTask(ctx, body.Link, "api")
 	if err != nil {
 		var rej *engine.ErrRejected
 		if errors.As(err, &rej) {
@@ -144,7 +154,9 @@ func (s *Server) addTorrent(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadGateway, err.Error())
 		return
 	}
-	s.hub.broadcast(event{Type: "added", Hash: res.Hash, Name: res.Name})
+	if !reused {
+		s.hub.broadcast(event{Type: "added", Hash: res.Hash, Name: res.Name})
+	}
 	writeJSON(w, http.StatusOK, res)
 }
 
@@ -169,7 +181,9 @@ func (s *Server) dropTorrent(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) deleteTorrent(w http.ResponseWriter, r *http.Request) {
 	withFiles := r.URL.Query().Get("withFiles") == "true"
-	_ = s.eng.Delete(r.PathValue("hash"), withFiles)
+	// An explicit deletion also forgets the task ledger entry: the UI action
+	// means "forget this", unlike a client disconnect which keeps the task alive.
+	_ = s.eng.DeleteTask(r.PathValue("hash"), withFiles)
 	s.hub.broadcast(event{Type: "dropped", Hash: r.PathValue("hash")})
 	w.WriteHeader(http.StatusNoContent)
 }

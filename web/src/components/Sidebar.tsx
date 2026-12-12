@@ -1,4 +1,4 @@
-import { Library, ScrollText, Settings, Waves, Recycle, DownloadCloud, CheckCircle2 } from "lucide-react";
+import { Library, ScrollText, Settings, Waves, Recycle, DownloadCloud, CheckCircle2, ListChecks } from "lucide-react";
 import { useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { Separator } from "@/components/ui/separator";
@@ -41,6 +41,7 @@ export function Sidebar({
     <div className="flex h-full flex-col bg-sidebar text-sidebar-foreground">
       <nav className="flex flex-col gap-0.5 p-2 pt-3">
         <NavItem active={view === "library"} onClick={() => onView("library")} icon={Library} label={t("nav.library")} />
+        <NavItem active={view === "tasks"} onClick={() => onView("tasks")} icon={ListChecks} label={t("nav.tasks")} />
         <NavItem active={view === "rules"} onClick={() => onView("rules")} icon={ScrollText} label={t("nav.rules")} />
         <NavItem active={view === "settings"} onClick={() => onView("settings")} icon={Settings} label={t("nav.settings")} />
       </nav>
