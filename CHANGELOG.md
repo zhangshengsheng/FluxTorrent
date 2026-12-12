@@ -12,9 +12,9 @@ change in behaviour until you turn something on.
 ## [0.10.0] - 2026-12-13
 
 This release turns FluxTorrent into a background download service for
-TorrServer-compatible clients such as TSNX on the Switch: downloads run on the
-server, survive the client going to sleep, and are still there the next time the
-same link is requested.
+TorrServer-compatible clients such as TSNX: downloads run on the server, survive
+the client going to sleep, and are still there the next time the same link is
+requested.
 
 ### Added
 

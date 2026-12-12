@@ -125,7 +125,7 @@ If the UI opens in a browser and `curl http://<server-ip>:7001/echo` returns a v
 
 ### config.ini
 
-Edit `config.ini` in the TSNX folder on the Switch (only the relevant entries are shown; leave the rest alone):
+Edit `config.ini` in the TSNX folder (only the relevant entries are shown; leave the rest alone):
 
 ```ini
 data_mode = torrserver

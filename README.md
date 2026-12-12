@@ -125,7 +125,7 @@ docker run -d --name fluxtorrent \
 
 ### config.ini
 
-在 Switch 的 TSNX 目录里修改 `config.ini`（只列相关项，其余保持原样）：
+在 TSNX 的目录里修改 `config.ini`（只列相关项，其余保持原样）：
 
 ```ini
 data_mode = torrserver
