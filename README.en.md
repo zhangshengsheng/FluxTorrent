@@ -67,6 +67,24 @@ It stands on the shoulders of the projects that defined this space —
 and **torrent2http** — and stays **API-compatible** with them so it fits the clients people
 already use.
 
+## Built for TSNX downloads in the background
+
+The task ledger in this fork was written for **TSNX (Torrent Shop NX)**, which pulls Switch games
+through the TorrServer API — and a Switch can neither hold a download open for hours nor stay
+online while it does so.
+
+- Tap download in TSNX and you can **close the client, let the console sleep or drop off the
+  network**: the task keeps downloading the whole game in the background instead of stopping
+  when the viewer goes away;
+- Next time you tap the same game in TSNX, **FluxTorrent answers from the ledger with the task
+  that is already completed** — no re-fetch, no full re-hash of the torrent — and TSNX goes
+  straight to installing the finished files;
+- A server restart does not lose anything either: running tasks resume themselves and finish,
+  after which the same idempotent answer applies.
+
+That is also why a task **only stops when you cancel it in the web UI**: for TSNX, the client
+disconnecting just closes the window, it does not mean the game is unwanted.
+
 ## 🔒 Private-first
 
 Most torrent streamers treat private trackers as an afterthought. FluxTorrent is built to be a
@@ -435,6 +453,9 @@ Submissions over the network no longer depend on the client that made them:
 - **Restarts resume** running tasks automatically, and **re-submitting is idempotent**
   (running → continues, completed → answered from the ledger at once, failed → retried).
 - **Tasks view in the UI** — live progress, retry, play and delete for every ledger entry.
+- **Built for TSNX (Torrent Shop NX)** — a Switch game keeps downloading after the client
+  disconnects, and tapping the same game again returns the completed task from the ledger so it
+  can be installed without downloading a byte twice.
 - **Simplified Chinese UI** (`简体中文`) — the default language for everyone; a switch is
   remembered per browser, with English and Spanish one click away.
 - **README is bilingual** — [简体中文](README.md) is the primary version, English lives here.
