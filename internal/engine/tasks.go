@@ -78,7 +78,7 @@ func (e *Engine) trackTasks() {
 			// A failed task picks itself up again: an unreachable tracker or a swarm
 			// that has not appeared yet must not end a submission. Only cancelling
 			// from the UI ends a task.
-			if rec.Link != "" && (taskMaxAttempts <= 0 || rec.Attempts < taskMaxAttempts) {
+			if (rec.Link != "" || rec.Hash != "") && (taskMaxAttempts <= 0 || rec.Attempts < taskMaxAttempts) {
 				e.scheduleRetry(rec)
 			}
 			continue
@@ -330,10 +330,14 @@ func (e *Engine) scheduleRetry(rec config.TaskRecord) {
 	e.taskRetry[rec.Hash] = now.Add(wait)
 	e.mu.Unlock()
 	log.Printf("task: %s retrying (attempt %d/%d)", shortHash(rec.Hash), rec.Attempts+1, taskMaxAttempts)
+	link := rec.Link
+	if link == "" {
+		link = rec.Hash
+	}
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), taskMetadataTimeout)
 		defer cancel()
-		if _, _, err := e.SubmitTask(ctx, rec.Link, rec.Source); err != nil {
+		if _, _, err := e.SubmitTask(ctx, link, rec.Source); err != nil {
 			log.Printf("task: retry %s failed: %v", shortHash(rec.Hash), err)
 		}
 	}()
@@ -432,7 +436,13 @@ func (e *Engine) RetryTask(ctx context.Context, hash, source string) (*config.Ta
 	if rec.State == config.TaskCompleted {
 		return &rec, nil
 	}
-	if _, _, err := e.SubmitTask(ctx, rec.Link, source); err != nil {
+	// Older records may carry an empty link: the infohash still works over
+	// tracker/DHT, so a retry must not dead-end on an empty string.
+	link := rec.Link
+	if link == "" {
+		link = rec.Hash
+	}
+	if _, _, err := e.SubmitTask(ctx, link, source); err != nil {
 		return nil, err
 	}
 	out, _ := e.store.GetTask(rec.Hash)

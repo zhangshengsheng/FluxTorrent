@@ -375,6 +375,7 @@ export const en: Dict = {
   "tasks.copyLink": "Copy source link",
   "tasks.copied": "Link copied",
   "tasks.waitingSources": "Waiting for sources",
+  "tasks.retried": "Resubmitted, waiting for sources",
   "tasks.refresh": "Refresh",
   "tasks.count": "{n} tasks",
   "tasks.unknown": "—",

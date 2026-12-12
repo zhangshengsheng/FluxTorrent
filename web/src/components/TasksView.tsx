@@ -72,7 +72,7 @@ export function TasksView() {
   const retry = async (task: TaskRecord) => {
     try {
       await api.retryTask(task.hash);
-      toast.success(t("tasks.stateRunning"));
+      toast.success(t("tasks.retried"));
       load();
     } catch (e) {
       toast.error((e as Error).message);
@@ -204,7 +204,8 @@ export function TasksView() {
                               <Copy className="size-3.5" />
                             </Button>
                           ) : null}
-                          {task.state === "completed" || task.state === "running" ? (
+                          {(task.state === "completed" || task.state === "running") &&
+                          (task.files?.length ?? 0) > 0 ? (
                             <Button variant="ghost" size="icon" className="size-7" title={t("tasks.play")} onClick={() => play(task)}>
                               <Play className="size-3.5" />
                             </Button>

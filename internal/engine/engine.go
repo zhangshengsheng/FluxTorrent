@@ -447,14 +447,15 @@ func (e *Engine) add(ctx context.Context, link string, task bool) (*AddResult, e
 		return nil, err
 	}
 
-	// Wait for metadata: bounded for an interactive add (a player cannot wait),
-	// unbounded for a task — a submitted task waits for sources to show up rather
-	// than failing. The magnet stays in the client and the ledger loop reports it
-	// as "waiting for sources" until metadata arrives.
-	select {
-	case <-t.GotInfo():
-	case <-ctx.Done():
-		if !isTask {
+	// A task exists as soon as its link is in the client: it does not wait for
+	// metadata here. Without sources the torrent simply sits there and the ledger
+	// loop fills in name/files/progress (and starts DownloadAll) once peers show
+	// up, so submitting or retrying a task answers immediately.
+	// An interactive add still waits: a player needs metadata to start.
+	if !isTask {
+		select {
+		case <-t.GotInfo():
+		case <-ctx.Done():
 			t.Drop()
 			return nil, fmt.Errorf("timed out fetching torrent metadata")
 		}
