@@ -9,6 +9,75 @@ change in behaviour until you turn something on.
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-13
+
+This release turns FluxTorrent into a download backend for TSNX
+([TorrentShopNX](https://github.com/Langegen/TorrentShopNX)) on the Switch:
+downloads run on the server, survive the console going to sleep, and are still
+there the next time TSNX asks for the same game.
+
+### Added
+
+- **Durable task ledger.** Every submitted magnet link, torrent URL or bare
+  infohash is written to a bbolt database in `/config` before any work starts,
+  so a task survives restarts and crashes. States are `running`, `completed`,
+  `failed` and `cancelled`, and the Tasks page shows them all as history.
+- **Tasks API** on the same port: `POST /api/tasks`, `GET /api/tasks`,
+  `GET /api/tasks/{hash}`, `retry`, `cancel`, `priority`, `torrent` (the saved
+  `.torrent`) and `DELETE /api/tasks/{hash}`.
+- **Only the user can end a task.** A client `drop`/`rem`, the idle sweep, the
+  seed-target enforcer and the active-torrent cap all leave running tasks alone;
+  cancelling in the UI stops the task and keeps the record as `cancelled`.
+- **Waiting for sources.** A submission is registered even when no peer has the
+  metadata yet. It shows as "waiting for sources" and starts by itself once a
+  peer appears; failed tasks retry forever with a 1→10 minute backoff.
+- **Finished games are kept.** Completed content is excluded from disk cleanup,
+  re-attached on startup, and answered straight from the ledger on resubmission.
+- **Integrity check before answering `completed`.** File sizes on disk are
+  compared with a 1% tolerance; a task whose files went missing or got truncated
+  is downloaded again instead of being reported as installable.
+- **Task diagnostics.** The Tasks page shows peers, trackers and the time data
+  last arrived, which is enough to explain a task sitting at 0%.
+- **Saved `.torrent` per task** at `<cache path>/.torrents/<hash>.torrent` once
+  metadata arrives, for resubmission and troubleshooting.
+- **Stall recovery.** After 10 minutes without new data the client drops its
+  peers and re-announces to the trackers.
+- **Manual priority.** A task can be pinned so it gets the bandwidth first.
+- **Batch add.** Paste up to 100 magnet links, torrent URLs or hashes at once
+  from the Tasks page; the result reports how many were added, reused or failed.
+- **Optional TSNX prefetch handshake** (`FT_TSNX_PREFETCH=1`). Unfinished tasks
+  answer "not ready", so TSNX marks them failed and walks the rest of its queue;
+  the server downloads everything in parallel and each finished game answers
+  `completed` when it is retried.
+- **Sortable library**, newest first by default.
+- **Simplified Chinese README as the primary document, with an English
+  translation.** Both are organised around the TSNX use case: setup, the
+  TorrServer endpoints, task rules, importing files downloaded elsewhere, batch
+  prefetch and troubleshooting.
+
+### Changed
+
+- **Simplified Chinese is the default UI language**, detected from the browser;
+  English and Spanish remain available and the choice is remembered.
+- **Playability is no longer decided by file extension.** Only archive payloads
+  are rejected; everything else is left to the player, so `.m2ts`, `.mpg` or an
+  unknown suffix no longer makes a release look unplayable.
+- **Submission and retry answer immediately.** The endpoint no longer waits for
+  metadata (capped at 30s) and reports a task as accepted-but-waiting instead.
+- **The in-app player entry points are gone.** The HTTP `/stream` endpoint stays:
+  it is how TSNX reads a file while installing it.
+- Repository, image and issue links point at this fork.
+
+### Fixed
+
+- Copying a task's original link failed over plain HTTP (the clipboard API needs
+  a secure context); it now goes through a fallback that also works on a LAN.
+- An evicted completed task kept answering `completed` from the ledger.
+- Finished games were missing from the library after a restart because they were
+  not re-attached to the client.
+- A task whose peers had not appeared yet looked dead in the UI: no response, no
+  state change, and a retry button that seemed to do nothing.
+
 ## [0.4.1] - 2026-12-10
 
 ### Fixed
@@ -96,6 +165,7 @@ change in behaviour until you turn something on.
 See the [GitHub releases](https://github.com/zhangshengsheng/FluxTorrent/releases)
 for v0.3.0 and before.
 
-[Unreleased]: https://github.com/zhangshengsheng/FluxTorrent/compare/v0.4.1...HEAD
+[Unreleased]: https://github.com/zhangshengsheng/FluxTorrent/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/zhangshengsheng/FluxTorrent/compare/v0.4.1...v0.10.0
 [0.4.1]: https://github.com/zhangshengsheng/FluxTorrent/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/zhangshengsheng/FluxTorrent/compare/v0.3.0...v0.4.0
