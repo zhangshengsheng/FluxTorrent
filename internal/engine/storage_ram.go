@@ -4,10 +4,19 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"sort"
 	"sync"
 
 	"github.com/anacrolix/torrent/metainfo"
 	"github.com/anacrolix/torrent/storage"
+)
+
+// evictLowWaterNum/Den set how far below maxBytes an eviction pass drains the
+// store (90%). Evicting a batch rather than one piece per write keeps the
+// O(pieces log pieces) resort rare under a sustained download.
+const (
+	evictLowWaterNum = 9
+	evictLowWaterDen = 10
 )
 
 // ramStore is a bounded in-memory storage backend (SPEC §6.1 RAM mode).
@@ -145,22 +154,30 @@ func (p *ramPiece) WriteAt(b []byte, off int64) (int, error) {
 	return n, nil
 }
 
-// evictLocked frees least-recently-used complete pieces until under budget.
-// Must be called with store.mu held. keep is never evicted.
+// evictLocked frees least-recently-used complete pieces until under the low
+// water mark. Must be called with store.mu held. keep is never evicted.
+//
+// Pieces are gathered and sorted once per call, and the store is drained to
+// evictLowWater (not just under maxBytes): at steady state every chunk write
+// would otherwise re-enter the O(pieces) scan with the global store lock held,
+// stalling every concurrent read of the ring buffer.
 func (s *ramStore) evictLocked(keep *ramPiece) {
-	for s.used > s.maxBytes {
-		var victim *ramPiece
-		var oldest uint64
-		for rp := range s.pieces {
-			if rp == keep || rp.data == nil || !rp.complete {
-				continue
-			}
-			if victim == nil || rp.lastUsed < oldest {
-				victim, oldest = rp, rp.lastUsed
-			}
+	if s.used <= s.maxBytes {
+		return
+	}
+	target := s.maxBytes * evictLowWaterNum / evictLowWaterDen
+
+	cand := make([]*ramPiece, 0, len(s.pieces))
+	for rp := range s.pieces {
+		if rp == keep || rp.data == nil || !rp.complete {
+			continue
 		}
-		if victim == nil {
-			return // nothing evictable; in-flight pieces still resident
+		cand = append(cand, rp)
+	}
+	sort.Slice(cand, func(i, j int) bool { return cand[i].lastUsed < cand[j].lastUsed })
+	for _, victim := range cand {
+		if s.used <= target {
+			return
 		}
 		s.used -= victim.length
 		victim.data = nil

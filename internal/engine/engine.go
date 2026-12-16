@@ -157,6 +157,15 @@ type managed struct {
 	clientSeq int64
 	clients   map[int64]StreamClient
 	meters    map[int64]*clientMeter // per-client send-rate accounting
+
+	// files caches the torrent's file list once metadata is known. It is
+	// immutable from then on, while the list view is rebuilt every second for
+	// the UI (List/infoOf): rebuilding it would allocate per file per second.
+	files []File
+
+	// torrentSaved records that the task's .torrent was already written to the
+	// disk cache, so the 3s ledger tick stops stat-ing the path every time.
+	torrentSaved bool
 }
 
 // clientMeter tracks bytes sent to one streaming client so the UI can show the
@@ -231,6 +240,26 @@ type Engine struct {
 	downLimiter *rate.Limiter // global download cap (SPEC §6.3)
 	upLimiter   *rate.Limiter // global upload cap
 
+	// fetchTransport pins the .torrent download path (specFromTorrentURL) to a
+	// no-proxy transport when the BT egress policy is direct://. nil = default
+	// transport (env-var proxy detection applies).
+	fetchTransport http.RoundTripper
+
+	// bans 是客户端黑名单的运行时 IP 封禁列表（blacklist.go），挂到客户端的
+	// IPBlocklist 上：入站 accept 与出站拨号前都会被 anacrolix 查询。
+	bans *ipBanList
+
+	// blacklistSig 记录 enforcer 上次生效的黑名单签名（仅 enforcer 协程读写），
+	// 黑名单变更时解除旧封禁，保证改回/清空配置后行为完全复原。
+	blacklistSig string
+
+	// seen 记录所有连接过我们的客户端（GET /api/clients）。
+	seen *clientRegistry
+
+	// selfPeerID 是本进程的 BEP20 PeerID（20 字符）：enforcer 用它做底层
+	// 自保护——与自身 PeerID 相同的连接永不记录、断开或封禁。
+	selfPeerID string
+
 	mu      sync.Mutex
 	managed map[string]*managed
 
@@ -278,11 +307,34 @@ func New(store *config.Store) (*Engine, error) {
 	// reject unknown ones (anacrolix's default identity) — this is what lets a
 	// private-tracker announce succeed and return peers, exactly like TorrServer.
 	cc.Bep20 = "-qB4390-"
-	cc.PeerID = qbittorrentPeerID()
+	selfPeerID := qbittorrentPeerID()
+	cc.PeerID = selfPeerID
 	cc.HTTPUserAgent = "qBittorrent/4.3.9"
 	cc.ExtendedHandshakeClientVersion = "qBittorrent/4.3.9"
 	cc.UpnpID = "qBittorrent/4.3.9"
 	cc.TotalHalfOpenConns = 500 // connect to many peers quickly
+
+	// 客户端黑名单（blacklist.go）：运行时动态 IP 封禁列表，挂到客户端的
+	// IPBlocklist 上（入站 accept 与出站拨号前都会被查询）。
+	bans := newIPBanList()
+	cc.IPBlocklist = bans
+
+	// BT 出口决策（最高优先级）：proxy_protocol_bt=direct:// 时强制直连，跳过
+	// 一切其他代理来源。HTTPProxy 只影响 tracker/webseed/元数据等 HTTP 请求，
+	// Peer TCP 连接与 DHT 本就不经代理。客户端为启动时一次性创建，变更该配置
+	// 需重启生效（API 的 restartPending 会提示）。
+	var fetchTransport http.RoundTripper
+	if cfg.Net.ProxyProtocolBT == "direct://" {
+		cc.HTTPProxy = nil
+		// .torrent 下载走 DefaultTransport，会读 HTTP_PROXY 环境变量；克隆一份
+		// 默认传输并把代理关掉，让这条入流路径也锁定直连。
+		if tr, ok := http.DefaultTransport.(*http.Transport); ok {
+			direct := tr.Clone()
+			direct.Proxy = nil
+			fetchTransport = direct
+		}
+		log.Printf("BT egress: direct (reason: proxy_protocol_bt=direct://)")
+	}
 
 	// Global rate limiters (runtime-adjustable via settings, SPEC §6.3).
 	downLimiter := rate.NewLimiter(rate.Inf, 1<<20)
@@ -296,20 +348,25 @@ func New(store *config.Store) (*Engine, error) {
 	}
 
 	e := &Engine{
-		cl:          cl,
-		store:       store,
-		ram:         ram,
-		diskPath:    cfg.Cache.Path,
-		downLimiter: downLimiter,
-		upLimiter:   upLimiter,
-		managed:     map[string]*managed{},
-		hashLocks:   map[string]*hashLock{},
-		taskBytes:   map[string]int64{},
+		cl:             cl,
+		store:          store,
+		ram:            ram,
+		diskPath:       cfg.Cache.Path,
+		downLimiter:    downLimiter,
+		upLimiter:      upLimiter,
+		fetchTransport: fetchTransport,
+		bans:           bans,
+		seen:           newClientRegistry(),
+		selfPeerID:     selfPeerID,
+		managed:        map[string]*managed{},
+		hashLocks:      map[string]*hashLock{},
+		taskBytes:      map[string]int64{},
 	}
 	e.ApplyRateLimits(cfg.Net)
-	e.startSeedEnforcer() // keepSeed ratio/time enforcement (SPEC §6.4)
-	e.startJanitor()      // disk retention: auto-free space + cap (SPEC §6.1)
-	e.startTaskWatcher()  // network task ledger: progress + completion (tasks.go)
+	e.startSeedEnforcer()      // keepSeed ratio/time enforcement (SPEC §6.4)
+	e.startJanitor()           // disk retention: auto-free space + cap (SPEC §6.1)
+	e.startTaskWatcher()       // network task ledger: progress + completion (tasks.go)
+	e.startClientBlacklist()   // client blacklist: drop banned clients + ban their IPs
 	return e, nil
 }
 
@@ -398,7 +455,7 @@ func (e *Engine) add(ctx context.Context, link string, task bool) (*AddResult, e
 	if isHTTPURL(link) {
 		// .torrent download URL (e.g. Prowlarr/private trackers, which embed your
 		// passkey and don't offer magnets) — fetch and parse it (SPEC §5).
-		spec, err = specFromTorrentURL(ctx, link)
+		spec, err = e.specFromTorrentURL(ctx, link)
 	} else {
 		spec, err = specFromLink(link)
 	}
@@ -535,6 +592,7 @@ func (e *Engine) add(ctx context.Context, link string, task bool) (*AddResult, e
 		addedAt: time.Now(), lastSampleT: time.Now(),
 		keepSeed: dec.KeepSeed, sRatio: dec.SeedRatio, sMinutes: dec.SeedMinutes,
 		private: isPrivate, task: isTask,
+		files: files, // already built above: seed the cache, no rebuild on the first List
 	}
 	// Carry forward persisted ratio accounting so restarts don't reset progress
 	// toward the seed target (SPEC §8).
@@ -707,10 +765,7 @@ func (e *Engine) List() []Info {
 }
 
 func (e *Engine) infoOf(m *managed) *Info {
-	files := buildFiles(m.t)
-	for i := range files {
-		files[i].Playable = isVideo(files[i].Path)
-	}
+	files := m.fileList()
 
 	m.mu.Lock()
 	now := time.Now()
@@ -951,7 +1006,12 @@ func qbittorrentPeerID() string {
 // it. Used for indexer/private-tracker download links (Prowlarr, Jackett, …) that
 // carry a passkey and provide no magnet. The metadata is embedded, so the torrent
 // is ready immediately (no DHT wait), and the private flag is preserved.
-func specFromTorrentURL(ctx context.Context, url string) (*torrent.TorrentSpec, error) {
+//
+// The bare http.Client rides on http.DefaultTransport, which honors HTTP_PROXY /
+// HTTPS_PROXY environment variables. Under proxy_protocol_bt=direct:// the engine
+// passes a no-proxy transport so this ingest path is pinned direct like the rest
+// of the BT egress.
+func (e *Engine) specFromTorrentURL(ctx context.Context, url string) (*torrent.TorrentSpec, error) {
 	rctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 
@@ -969,6 +1029,10 @@ func specFromTorrentURL(ctx context.Context, url string) (*torrent.TorrentSpec, 
 			}
 			return nil
 		},
+	}
+	// direct:// 出口策略：绕过 DefaultTransport 的环境变量代理探测。
+	if e.fetchTransport != nil {
+		client.Transport = e.fetchTransport
 	}
 
 	req, err := http.NewRequestWithContext(rctx, http.MethodGet, url, nil)
@@ -1004,6 +1068,40 @@ func firstTracker(spec *torrent.TorrentSpec) string {
 		}
 	}
 	return ""
+}
+
+// Count reports how many torrents are active, without building any Info (the
+// health endpoint needs only the number, and List builds every file list).
+func (e *Engine) Count() int {
+	e.mu.Lock()
+	n := len(e.managed)
+	e.mu.Unlock()
+	return n
+}
+
+// fileList returns the torrent's file list, built once and cached: metadata is
+// immutable after it arrives, while the list view is rebuilt every second.
+func (m *managed) fileList() []File {
+	m.mu.Lock()
+	cached := m.files
+	m.mu.Unlock()
+	if cached != nil {
+		return cached
+	}
+	files := buildFiles(m.t)
+	if files == nil {
+		return nil // metadata not known yet: nothing to cache
+	}
+	for i := range files {
+		files[i].Playable = isVideo(files[i].Path)
+	}
+	m.mu.Lock()
+	if m.files == nil {
+		m.files = files
+	}
+	files = m.files
+	m.mu.Unlock()
+	return files
 }
 
 func buildFiles(t *torrent.Torrent) []File {

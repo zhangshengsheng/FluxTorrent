@@ -1,6 +1,7 @@
 package api
 
 import (
+	"encoding/json"
 	"net/http"
 	"sync"
 
@@ -17,19 +18,21 @@ type event struct {
 	Torrents []engine.Info `json:"torrents,omitempty"`
 }
 
-// hub fans out events to all connected WebSocket clients.
+// hub fans out events to all connected WebSocket clients. Events are marshalled
+// once and fanned out as bytes: the stats event carries every torrent's Info,
+// so encoding it per client would multiply the cost by the viewer count.
 type hub struct {
 	mu       sync.RWMutex
 	clients  map[*client]struct{}
 	upgrader websocket.Upgrader
 	register chan *client
 	unreg    chan *client
-	out      chan event
+	out      chan []byte
 }
 
 type client struct {
 	conn *websocket.Conn
-	send chan event
+	send chan []byte
 }
 
 func newHub() *hub {
@@ -38,7 +41,7 @@ func newHub() *hub {
 		upgrader: websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }},
 		register: make(chan *client),
 		unreg:    make(chan *client),
-		out:      make(chan event, 64),
+		out:      make(chan []byte, 64),
 	}
 }
 
@@ -70,8 +73,12 @@ func (h *hub) run() {
 }
 
 func (h *hub) broadcast(ev event) {
+	b, err := json.Marshal(ev)
+	if err != nil {
+		return // an event that cannot be encoded is dropped, never blocks
+	}
 	select {
-	case h.out <- ev:
+	case h.out <- b:
 	default:
 	}
 }
@@ -87,7 +94,7 @@ func (h *hub) serveWS(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		return
 	}
-	c := &client{conn: conn, send: make(chan event, 32)}
+	c := &client{conn: conn, send: make(chan []byte, 32)}
 	h.register <- c
 
 	go c.writePump()
@@ -107,8 +114,8 @@ func (c *client) readPump(h *hub) {
 }
 
 func (c *client) writePump() {
-	for ev := range c.send {
-		if err := c.conn.WriteJSON(ev); err != nil {
+	for b := range c.send {
+		if err := c.conn.WriteMessage(websocket.TextMessage, b); err != nil {
 			return
 		}
 	}

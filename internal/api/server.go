@@ -83,6 +83,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/security/player-key", s.deletePlayerKey)
 	mux.HandleFunc("GET /api/rules", s.getRules)
 	mux.HandleFunc("PUT /api/rules", s.putRules)
+	mux.HandleFunc("GET /api/clients", s.getClients)
 
 	mux.HandleFunc("GET /api/events", s.hub.serveWS)
 	mux.HandleFunc("GET /api/health", s.health)
@@ -443,6 +444,7 @@ func restartPending(boot, now config.Net) []string {
 	add(boot.EncryptHeaders != now.EncryptHeaders, "net.encryptHeaders")
 	add(boot.UTP != now.UTP, "net.utp")
 	add(boot.IPv6 != now.IPv6, "net.ipv6")
+	add(boot.ProxyProtocolBT != now.ProxyProtocolBT, "net.proxyProtocolBT")
 	return pending
 }
 
@@ -491,12 +493,19 @@ func (s *Server) putRules(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, rl)
 }
 
+// getClients lists every BitTorrent client observed connecting to us, most
+// recent first. Feed entries into net.clientBlacklist (PUT /api/settings) to
+// stop seeding to them; FluxTorrent itself is never recorded or ban-able.
+func (s *Server) getClients(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, s.eng.SeenClients())
+}
+
 func (s *Server) health(w http.ResponseWriter, r *http.Request) {
 	cfg := s.store.Get()
 	writeJSON(w, http.StatusOK, map[string]any{
 		"version":        Version,
 		"uptime":         int(time.Since(s.start).Seconds()),
-		"activeTorrents": len(s.eng.List()),
+		"activeTorrents": s.eng.Count(),
 		"cacheMode":      cfg.Cache.Mode,
 	})
 }

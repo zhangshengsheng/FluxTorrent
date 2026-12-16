@@ -53,6 +53,17 @@ type Net struct {
 	IPv6                 bool `json:"ipv6"`                 // allow IPv6 peers
 	UTP                  bool `json:"utp"`                  // allow µTP transport
 	DisconnectTimeoutSec int  `json:"disconnectTimeoutSec"` // drop an idle, non-seeding torrent after N s (0 = off)
+
+	// BT 出口策略：空串为默认行为；"direct://" 表示 BT 协议（Peer/Tracker/DHT）
+	// 强制直连，是出口决策的最高优先级，覆盖任何其他代理来源。客户端为启动时
+	// 一次性创建，变更需重启生效（restartPending 会提示）。
+	ProxyProtocolBT string `json:"proxy_protocol_bt"`
+
+	// 客户端黑名单：拒绝为这些 BT 客户端做种。每项是客户端名（BEP10 扩展握手
+	// v 字段）或 PeerID（BEP20）的不区分大小写子串，如 "gopeed"、"-go"。
+	// 引擎每 5s 扫描一次，命中即断开并封禁对端 IP；修改即时生效、无需重启。
+	// nil（旧安装缺键）取 DefaultClientBlacklist；显式 [] 表示关闭。
+	ClientBlacklist []string `json:"clientBlacklist"`
 }
 
 // Trackers settings: public trackers that help a public torrent find peers.
@@ -146,12 +157,22 @@ const (
 	maxTrackerURLLen = 512
 )
 
+// DefaultClientBlacklist 是客户端黑名单的缺省值：拦截 Gopeed 等白嫖客户端。
+// 清空黑名单（显式 []）即恢复放行。
+const defaultClientBlacklist = "gopeed"
+
+// Bounds of Net.ClientBlacklist.
+const (
+	maxClientBlacklistEntries   = 50
+	maxClientBlacklistEntryLen  = 64
+)
+
 // Defaults returns the SPEC default settings.
 func Defaults() Settings {
 	return Settings{
 		Cache:             Cache{Mode: "ram", SizeMB: 1024, Path: "/downloads", ReadaheadMB: 64},
 		Seed:              Seed{Enabled: false, DropAfterPlayback: true, MaxRatio: 0, MaxMinutes: 0, PrivateAuto: true, PrivateMaxRatio: 1.0, PrivateMaxMinutes: 4320},
-		Net:               Net{ListenHost: "0.0.0.0", ListenPort: 7001, BTPort: 42069, DHT: true, MaxConns: 200, DownKbps: 0, UpKbps: 0, EncryptHeaders: false, IPv6: true, UTP: true, DisconnectTimeoutSec: 0},
+		Net:               Net{ListenHost: "0.0.0.0", ListenPort: 7001, BTPort: 42069, DHT: true, MaxConns: 200, DownKbps: 0, UpKbps: 0, EncryptHeaders: false, IPv6: true, UTP: true, DisconnectTimeoutSec: 0, ClientBlacklist: []string{defaultClientBlacklist}},
 		Trackers:          Trackers{List: append([]string(nil), DefaultTrackers...)},
 		Limits:            Limits{MaxActiveTorrents: 8},
 		Compressed:        Compressed{Reject: true},
@@ -487,6 +508,17 @@ func normalize(cfg *Settings) {
 		cfg.ReleaseDelaySec = maxReleaseDelaySec
 	}
 	cfg.Trackers.List = normalizeTrackers(cfg.Trackers.List)
+	// 客户端黑名单：nil（旧安装缺键/未配置）取缺省值，显式 [] 表示关闭。
+	if cfg.Net.ClientBlacklist == nil {
+		cfg.Net.ClientBlacklist = []string{defaultClientBlacklist}
+	}
+	cfg.Net.ClientBlacklist = normalizeClientBlacklist(cfg.Net.ClientBlacklist)
+	// BT 出口策略只认两种值：空串（默认行为）与 direct://（强制直连）。其他值
+	// （含历史遗留或误填的代理 URL）一律回落为空串，保证恢复空串即可回滚。
+	cfg.Net.ProxyProtocolBT = strings.TrimSpace(cfg.Net.ProxyProtocolBT)
+	if cfg.Net.ProxyProtocolBT != "" && cfg.Net.ProxyProtocolBT != "direct://" {
+		cfg.Net.ProxyProtocolBT = ""
+	}
 	if cfg.Disk.MaxGB < 0 {
 		cfg.Disk.MaxGB = 0
 	}
@@ -531,6 +563,27 @@ func validTrackerURL(raw string) bool {
 	return false
 }
 
+// normalizeClientBlacklist keeps the valid, distinct patterns (trimmed,
+// lowercased, case-insensitive matching is done on these), up to
+// maxClientBlacklistEntries. An empty explicit list stays empty: that is how a
+// user turns the blacklist off.
+func normalizeClientBlacklist(in []string) []string {
+	out := make([]string, 0, len(in))
+	seen := make(map[string]bool, len(in))
+	for _, raw := range in {
+		s := strings.ToLower(strings.TrimSpace(raw))
+		if s == "" || len(s) > maxClientBlacklistEntryLen || seen[s] {
+			continue
+		}
+		seen[s] = true
+		out = append(out, s)
+		if len(out) == maxClientBlacklistEntries {
+			break
+		}
+	}
+	return out
+}
+
 // envOverride is one FT_* variable of the boot-time overlay: the settings
 // field it overrides (as its JSON path) and how it is applied. A variable that
 // is unset, empty or unparsable does nothing.
@@ -566,6 +619,7 @@ var envOverrides = []envOverride{
 	{"FT_CACHE_PATH", "cache.path", envString(func(c *Settings, v string) { c.Cache.Path = v }), false},
 	{"FT_READAHEAD_MB", "cache.readaheadMB", envNumber(func(c *Settings, v int) { c.Cache.ReadaheadMB = v }), false},
 	{"FT_API_TOKEN", "apiToken", envString(func(c *Settings, v string) { c.APIToken = v }), true},
+	{"FT_PROXY_PROTOCOL_BT", "net.proxyProtocolBT", envString(func(c *Settings, v string) { c.Net.ProxyProtocolBT = v }), false},
 }
 
 // EnvLock reports a setting that an FT_* variable overrides at every boot: it

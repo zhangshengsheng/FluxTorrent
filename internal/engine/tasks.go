@@ -264,8 +264,17 @@ func reviveTask(t *torrent.Torrent) int {
 // <disk download dir>/.torrents/<hash>.torrent the first time its metadata is
 // known, so the exact torrent can be reused later. An existing file is kept.
 func (e *Engine) saveTaskTorrent(m *managed, hash string) {
+	m.mu.Lock()
+	saved := m.torrentSaved
+	m.mu.Unlock()
+	if saved {
+		return
+	}
 	p := e.taskTorrentPath(hash)
 	if _, err := os.Stat(p); err == nil {
+		m.mu.Lock()
+		m.torrentSaved = true
+		m.mu.Unlock()
 		return
 	}
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
@@ -289,6 +298,9 @@ func (e *Engine) saveTaskTorrent(m *managed, hash string) {
 		log.Printf("task: %s metainfo: %v", shortHash(hash), err)
 		return
 	}
+	m.mu.Lock()
+	m.torrentSaved = true
+	m.mu.Unlock()
 	log.Printf("task: %s metainfo saved to %s", shortHash(hash), p)
 }
 
