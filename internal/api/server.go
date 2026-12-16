@@ -532,7 +532,7 @@ func (s *Server) broadcastLoop() {
 // --- helpers ---
 
 // Version is set at build time via -ldflags, defaults below.
-var Version = "0.10.0"
+var Version = "0.11.0"
 
 func parseRangeStart(h string) int64 {
 	if !strings.HasPrefix(h, "bytes=") {
