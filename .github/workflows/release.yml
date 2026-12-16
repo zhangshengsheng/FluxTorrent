@@ -162,18 +162,21 @@ jobs:
 
           mkdir -p android/app/src/main/jniLibs/arm64-v8a
           log="$(mktemp)"
+          # -extld is explicit: without it the link step picked the host's
+          # x86_64 gcc and failed on AArch64 objects (EM: 183).
           # -checklinkname=0: github.com/wlynxg/anet hooks Android's resolver with
           # a go:linkname reference to net.zoneCache, which Go 1.23+ rejects at
           # link time. Only the android build of that dependency takes this path,
           # which is why linux and windows link fine.
           if ! CGO_ENABLED=1 GOOS=android GOARCH=arm64 CC="${CC}" \
             go build -trimpath -buildmode=pie \
-            -ldflags="-s -w -checklinkname=0 -X github.com/zhangshengsheng/FluxTorrent/internal/api.Version=${VERSION}" \
+            -ldflags="-s -w -checklinkname=0 -extld=${CC} -X github.com/zhangshengsheng/FluxTorrent/internal/api.Version=${VERSION}" \
             -o android/app/src/main/jniLibs/arm64-v8a/libfluxtorrent.so ./cmd/fluxtorrent \
             >"${log}" 2>&1; then
             # Reading a job log needs a token, but annotations are public; escape
             # the compiler output into one so the failure is diagnosable.
-            msg="$(tail -c 3000 "${log}" | sed -e 's/%/%25/g' | sed -e ':a' -e 'N' -e '$!ba' -e 's/\n/%0A/g')"
+            env_note="CC=${CC}%0Ago env CC=$(CGO_ENABLED=1 GOOS=android GOARCH=arm64 go env CC)%0A"
+            msg="${env_note}$(tail -c 2500 "${log}" | sed -e 's/%/%25/g' | sed -e ':a' -e 'N' -e '$!ba' -e 's/\n/%0A/g')"
             echo "::error::android/arm64 build failed:%0A${msg}"
             exit 1
           fi
