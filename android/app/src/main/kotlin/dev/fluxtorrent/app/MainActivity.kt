@@ -1,7 +1,10 @@
 package dev.fluxtorrent.app
 
+import android.Manifest
 import android.app.Activity
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -17,6 +20,10 @@ import java.net.Socket
  * [ServerService]) and this activity is just a browser pointed at it.
  */
 class MainActivity : Activity() {
+
+    private companion object {
+        private const val REQUEST_NOTIFICATIONS = 1
+    }
 
     private lateinit var web: WebView
     private val ui = Handler(Looper.getMainLooper())
@@ -39,7 +46,18 @@ class MainActivity : Activity() {
         )
 
         startForegroundService(Intent(this, ServerService::class.java))
+        requestNotificationPermission()
         waitForServer()
+    }
+
+    /**
+     * Android 13+ hides the foreground-service notification until this is
+     * granted, which would leave the user with no sign that the server is up.
+     */
+    private fun requestNotificationPermission() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return
+        requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQUEST_NOTIFICATIONS)
     }
 
     /**

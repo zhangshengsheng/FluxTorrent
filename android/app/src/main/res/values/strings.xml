@@ -3,5 +3,6 @@
     <string name="app_name">FluxTorrent</string>
     <string name="channel_name">运行状态</string>
     <string name="notification_text">下载服务运行中</string>
+    <string name="notification_failed">服务已停止，请查看日志</string>
     <string name="server_timeout">服务启动超时，请查看日志</string>
 </resources>
