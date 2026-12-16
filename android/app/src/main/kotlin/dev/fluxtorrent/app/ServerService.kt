@@ -93,7 +93,7 @@ class ServerService : Service() {
             return
         }
         server = started
-        Log.i(TAG, "server started (pid ${started.pid()})")
+        Log.i(TAG, "server started")
         Thread { watch(started) }.start()
     }
 
