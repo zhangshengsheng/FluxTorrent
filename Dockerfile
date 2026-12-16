@@ -22,8 +22,14 @@ COPY . .
 # overlay the freshly built UI so go:embed picks it up
 COPY --from=ui /ui/dist ./web/dist
 ARG TARGETOS TARGETARCH
+# VERSION is stamped into the binary so the app can tell users a newer release
+# exists (GET /api/version). CI derives it per build; a plain local build says
+# "dev" and never nags.
+ARG VERSION=dev
 RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} \
-    go build -trimpath -ldflags="-s -w" -o /out/fluxtorrent ./cmd/fluxtorrent
+    go build -trimpath \
+    -ldflags="-s -w -X github.com/zhangshengsheng/FluxTorrent/internal/api.Version=${VERSION}" \
+    -o /out/fluxtorrent ./cmd/fluxtorrent
 
 # ---------- stage 3: runtime (target arch) ----------
 FROM alpine:3.24

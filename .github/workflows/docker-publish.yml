@@ -24,6 +24,25 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Tags are needed to derive a branch build's version, so every image
+          # gets a fresh, monotonic one.
+          fetch-depth: 0
+
+      # Every build gets a version of its own:
+      #   tag push  → the tag itself (v0.11.0 → 0.11.0)
+      #   main push → "<latest tag>.<run number>" (0.10.0.128), which compares
+      #               newer than the tag it was cut from and older than the next
+      #               release, so only real releases raise the UI notice.
+      - name: Compute version
+        id: ver
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+          else
+            base="$(git describe --tags --abbrev=0 2>/dev/null || echo v0.0.0)"
+            echo "version=${base#v}.${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+          fi
 
       - uses: docker/setup-qemu-action@v3
       - uses: docker/setup-buildx-action@v3
@@ -52,6 +71,10 @@ jobs:
           context: .
           platforms: linux/amd64,linux/arm64
           push: true
+          # Stamped into the binary so GET /api/version can tell a running
+          # install a newer release exists.
+          build-args: |
+            VERSION=${{ steps.ver.outputs.version }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
