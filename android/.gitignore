@@ -1,0 +1,8 @@
+.gradle/
+build/
+local.properties
+*.iml
+.idea/
+
+# The server binary is built by CI and placed here; it is not source.
+app/src/main/jniLibs/

@@ -2,9 +2,11 @@ name: Release binaries
 
 # Self-contained binaries for the platforms FluxTorrent runs on outside Docker.
 # Pushing a version tag (v1.2.3) builds them and attaches the archives to that
-# GitHub Release; running the workflow by hand builds artifacts only.
+# GitHub Release. A push to main also builds them — artifacts only, no release —
+# so a platform break is caught before a tag is cut.
 on:
   push:
+    branches: [main]
     tags: ["v*"]
   workflow_dispatch:
 
@@ -89,8 +91,88 @@ jobs:
           path: out/*
           if-no-files-found: error
 
+  # The Android app is a shell around the same server: the Go binary is packaged
+  # as libfluxtorrent.so, a foreground service runs it, and a WebView shows the UI.
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Build UI
+        working-directory: web
+        run: |
+          npm ci
+          npm run build
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Derive version
+        id: ver
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+          else
+            echo "version=0.0.0-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+          fi
+
+      # cgo is required for name resolution: without it Go reads
+      # /etc/resolv.conf, which Android does not have, and every tracker
+      # hostname would fail. The binary is PIE because Android refuses to exec
+      # anything else.
+      - name: Build the Android server binary
+        env:
+          VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          set -euo pipefail
+          NDK="${ANDROID_NDK_LATEST_HOME:?Android NDK not found on this runner}"
+          CC="${NDK}/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android26-clang"
+          mkdir -p android/app/src/main/jniLibs/arm64-v8a
+          CGO_ENABLED=1 GOOS=android GOARCH=arm64 CC="${CC}" \
+            go build -trimpath -buildmode=pie \
+            -ldflags="-s -w -X github.com/zhangshengsheng/FluxTorrent/internal/api.Version=${VERSION}" \
+            -o android/app/src/main/jniLibs/arm64-v8a/libfluxtorrent.so ./cmd/fluxtorrent
+          file android/app/src/main/jniLibs/arm64-v8a/libfluxtorrent.so
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Build APK
+        working-directory: android
+        env:
+          VERSION: ${{ steps.ver.outputs.version }}
+        run: gradle :app:assembleDebug -PftVersion="${VERSION}" --no-daemon
+
+      - name: Package
+        env:
+          VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          cp android/app/build/outputs/apk/debug/app-debug.apk \
+            "out/fluxtorrent_${VERSION}_android_arm64.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android
+          path: out/*
+          if-no-files-found: error
+
   release:
-    needs: build
+    needs: [build, android]
     if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     steps:

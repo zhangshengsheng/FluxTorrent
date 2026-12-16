@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.FluxTorrent" parent="android:Theme.Material.NoActionBar">
+        <!-- Avoids a white flash while the WebView loads the dark UI. -->
+        <item name="android:windowBackground">@android:color/black</item>
+    </style>
+</resources>
