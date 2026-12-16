@@ -137,8 +137,29 @@ jobs:
           VERSION: ${{ steps.ver.outputs.version }}
         run: |
           set -euo pipefail
-          NDK="${ANDROID_NDK_LATEST_HOME:?Android NDK not found on this runner}"
-          CC="${NDK}/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android26-clang"
+          # Which NDK variable the runner exposes varies between images, so fall
+          # back to the SDK's ndk directory and pick the newest one.
+          NDK="${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-}}}"
+          if [[ -z "${NDK}" || ! -d "${NDK}" ]]; then
+            SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+            NDK="$(ls -d "${SDK}"/ndk/* 2>/dev/null | sort -V | tail -n 1 || true)"
+          fi
+          if [[ -z "${NDK}" || ! -d "${NDK}" ]]; then
+            echo "::error::no Android NDK found"
+            env | grep -i -E 'android|ndk' || true
+            exit 1
+          fi
+          echo "NDK: ${NDK}"
+
+          PREBUILT="$(ls -d "${NDK}"/toolchains/llvm/prebuilt/* | head -n 1)"
+          CC="${PREBUILT}/bin/aarch64-linux-android26-clang"
+          if [[ ! -x "${CC}" ]]; then
+            echo "::error::cgo cross compiler not found at ${CC}"
+            ls "${PREBUILT}/bin" | grep -E 'aarch64.*-clang$' || true
+            exit 1
+          fi
+          echo "CC: ${CC}"
+
           mkdir -p android/app/src/main/jniLibs/arm64-v8a
           CGO_ENABLED=1 GOOS=android GOARCH=arm64 CC="${CC}" \
             go build -trimpath -buildmode=pie \
