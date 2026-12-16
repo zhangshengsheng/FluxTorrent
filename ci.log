@@ -1,0 +1,12 @@
+sha: d004ecf19dafe2868202d5a44dc2d724c6e22006
+tag: v0.11.2
+--- artifacts ---
+total 28740
+-rw-r--r-- 1 runner runner 8370426 Dec 16 16:35 fluxtorrent_0.11.2_android_arm64.apk
+-rw-r--r-- 1 runner runner 7151296 Dec 16 16:35 fluxtorrent_0.11.2_linux_amd64.tar.gz
+-rw-r--r-- 1 runner runner 6441930 Dec 16 16:35 fluxtorrent_0.11.2_linux_arm64.tar.gz
+-rw-r--r-- 1 runner runner 7462825 Dec 16 16:35 fluxtorrent_0.11.2_windows_amd64.zip
+
+--- gh ---
+failed to run git: fatal: not a git repository (or any of the parent directories): .git
+
