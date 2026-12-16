@@ -265,6 +265,9 @@ jobs:
       - name: Publish to the GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # This job never checks out the repo, so gh cannot infer it from a
+          # remote and fails with "not a git repository".
+          GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
         run: |
           set -o pipefail
