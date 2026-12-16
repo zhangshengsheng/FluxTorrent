@@ -26,7 +26,7 @@ import (
 func main() {
 	configDir := getenv("FT_CONFIG_DIR", defaultConfigDir())
 	if err := os.MkdirAll(configDir, 0o755); err != nil {
-		log.Fatalf("config dir: %v", err)
+		fatal("config dir: %v", err)
 	}
 	// A windowed build has no console, so keep a log file from the very start:
 	// even a failure to bind the port should leave a trace.
@@ -36,7 +36,7 @@ func main() {
 
 	store, err := config.Open(filepath.Join(configDir, "fluxtorrent.db"))
 	if err != nil {
-		log.Fatalf("open store: %v", err)
+		fatal("open store: %v", err)
 	}
 
 	// Bound the heap before the engine allocates anything: the RAM cache is the
@@ -45,7 +45,7 @@ func main() {
 
 	eng, err := engine.New(store)
 	if err != nil {
-		log.Fatalf("engine: %v", err)
+		fatal("engine: %v", err)
 	}
 
 	srv := api.New(eng, store, fluxtorrent.DistFS())
@@ -74,7 +74,7 @@ func main() {
 	go func() {
 		log.Printf("FluxTorrent %s listening on http://%s (cache=%s)", api.Version, addr, cfg.Cache.Mode)
 		if err := httpSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			log.Fatalf("http: %v", err)
+			fatal("http: %v", err)
 		}
 	}()
 
@@ -117,7 +117,7 @@ func main() {
 	shutdown(httpSrv, eng, store)
 	if restarting {
 		if err := reExec(); err != nil {
-			log.Fatalf("restart: %v", err) // exit non-zero: a supervisor restarts us
+			fatal("restart: %v", err) // exit non-zero: a supervisor restarts us
 		}
 	}
 	log.Println("bye")
@@ -143,6 +143,16 @@ func getenv(key, def string) string {
 		return v
 	}
 	return def
+}
+
+// fatal reports a startup failure and exits. A windowed build has no console, so
+// the message also goes to a native dialog — otherwise a port conflict just
+// looks like the exe refusing to start.
+func fatal(format string, args ...any) {
+	msg := fmt.Sprintf(format, args...)
+	log.Print(msg)
+	notifyFatal(msg)
+	os.Exit(1)
 }
 
 // defaultConfigDir keeps the container path on Linux and gives Windows a

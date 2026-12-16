@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"syscall"
+	"unsafe"
 
 	webview2 "github.com/jchv/go-webview2"
 )
@@ -73,4 +75,21 @@ func redirectLogs(dir string) {
 		return // stderr is all we have
 	}
 	log.SetOutput(io.MultiWriter(os.Stderr, f))
+}
+
+// notifyFatal makes a startup failure visible in a build that has no console:
+// without this, a port conflict looks like the exe simply refused to start.
+func notifyFatal(msg string) {
+	box := syscall.NewLazyDLL("user32.dll").NewProc("MessageBoxW")
+	text, err := syscall.UTF16PtrFromString(msg)
+	if err != nil {
+		return
+	}
+	title, err := syscall.UTF16PtrFromString("FluxTorrent")
+	if err != nil {
+		return
+	}
+	// MB_OK | MB_ICONERROR | MB_SETFOREGROUND
+	const flags = 0x00010010
+	_, _, _ = box.Call(0, uintptr(unsafe.Pointer(text)), uintptr(unsafe.Pointer(title)), flags)
 }
