@@ -90,6 +90,9 @@ export interface Settings {
     ipv6: boolean;
     utp: boolean;
     disconnectTimeoutSec: number;
+    // Case-insensitive substrings of a client name or peer ID. An explicit []
+    // turns blocking off; an absent key means the server default.
+    clientBlacklist: string[];
   };
   trackers: { autoAdd: boolean; list: string[] };
   limits: { maxActiveTorrents: number };
@@ -140,6 +143,16 @@ export interface Security {
 }
 
 export type SecurityUpdate = Pick<Security, "strict" | "trustedNetworks" | "allowedNetworks" | "trustedProxies">;
+
+// A peer client seen connecting to us (mirrors engine.SeenClient).
+export interface SeenClient {
+  clientName: string;
+  peerIdPrefix: string;
+  ips: string[];
+  connections: number;
+  firstSeen: number;
+  lastSeen: number;
+}
 
 export interface AddResult {
   hash: string;
@@ -245,6 +258,7 @@ export const api = {
   // Durable task ledger: submissions survive the client going away or a restart,
   // and a repeated submission is answered idempotently by the server.
   tasks: () => fetch("/api/tasks").then((r) => j<TaskRecord[]>(r)),
+  clients: () => fetch("/api/clients").then((r) => j<SeenClient[]>(r)),
   submitTask: (link: string, source = "api") =>
     fetch("/api/tasks", {
       method: "POST",

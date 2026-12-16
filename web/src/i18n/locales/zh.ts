@@ -225,6 +225,12 @@ export const zh: Dict = {
   "settings.utpHelp": "µTP（UDP）传输，比原生 TCP 对网络更温和。",
   "settings.disconnectTimeout": "断开超时",
   "settings.disconnectTimeoutHelp": "空闲任务（未播放也未做种）超过该时间后释放。0 = 从不。",
+  "settings.clientBlacklist": "客户端黑名单",
+  "settings.clientBlacklistHelp": "每行一项：客户端名或 PeerID 的不区分大小写子串（如 gopeed、-go）。命中即断开连接并封禁其 IP；保存后立即生效，无需重启。留空表示不拦截任何客户端（FluxTorrent 自身始终受保护）。",
+  "settings.seenClientsRefresh": "刷新",
+  "settings.seenClientsEmpty": "暂无记录。客户端连接后约 5 秒内会出现在这里。",
+  "settings.block": "禁止",
+  "settings.blockAdded": "已加入黑名单，保存后生效：{name}",
 
   // help modal
   "help.open": "帮助",
@@ -318,6 +324,8 @@ export const zh: Dict = {
   "card.speed": "限速",
   "card.connection": "连接",
   "card.trackers": "Tracker",
+  "card.clientFilter": "客户端过滤",
+  "card.seenClients": "来访客户端",
   "card.general": "常规",
   "card.private": "私有站点",
   "card.sources": "来源",

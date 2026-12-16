@@ -224,6 +224,12 @@ export const en: Dict = {
   "settings.utpHelp": "µTP (UDP) transport, gentler on your network than raw TCP.",
   "settings.disconnectTimeout": "Disconnect timeout",
   "settings.disconnectTimeoutHelp": "Release an idle torrent (not playing or seeding) after this time. 0 = never.",
+  "settings.clientBlacklist": "Client blacklist",
+  "settings.clientBlacklistHelp": "One entry per line: a case-insensitive substring of the client name or peer ID (e.g. gopeed, -go). A match is disconnected at once and its IP is blocked; saved changes apply immediately, no restart. Empty blocks no one (FluxTorrent itself is always protected).",
+  "settings.seenClientsRefresh": "Refresh",
+  "settings.seenClientsEmpty": "Nothing recorded yet. A client shows up here within about 5 seconds of connecting.",
+  "settings.block": "Block",
+  "settings.blockAdded": "Added to the blacklist; save to apply: {name}",
 
   // help modal
   "help.open": "Help",
@@ -317,6 +323,8 @@ export const en: Dict = {
   "card.speed": "Speed limits",
   "card.connection": "Connection",
   "card.trackers": "Trackers",
+  "card.clientFilter": "Client filter",
+  "card.seenClients": "Connected clients",
   "card.general": "General",
   "card.private": "Private trackers",
   "card.sources": "Sources",

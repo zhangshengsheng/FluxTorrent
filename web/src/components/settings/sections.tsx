@@ -2,9 +2,9 @@
 // (GET/PUT /api/settings). Each one is presentational: it renders the current
 // draft and reports changes; saving belongs to SettingsView.
 import { useEffect, useState } from "react";
-import { HardDrive, Loader2, MemoryStick, Trash2 } from "lucide-react";
+import { HardDrive, Loader2, MemoryStick, RefreshCw, Trash2 } from "lucide-react";
 import { toast } from "sonner";
-import { api, type EnvLock, type Settings } from "@/api";
+import { api, type EnvLock, type SeenClient, type Settings } from "@/api";
 import { fmtSize } from "@/util";
 import { useI18n } from "@/i18n";
 import { useConfirm } from "@/components/ConfirmDialog";
@@ -113,6 +113,22 @@ export function NetworkSection({ s, set, locks }: SectionProps) {
   const { t } = useI18n();
   const net = (patch: Partial<Settings["net"]>) => set({ ...s, net: { ...s.net, ...patch } });
   const restart = <RestartBadge />;
+
+  // Peers the enforcer has seen. Blocking one only fills the blacklist field, so
+  // the usual save path stays the single way anything is applied.
+  const [seen, setSeen] = useState<SeenClient[] | null>(null);
+  const loadClients = () => {
+    api.clients().then(setSeen).catch(() => setSeen([]));
+  };
+  useEffect(() => {
+    loadClients();
+  }, []);
+  const block = (name: string) => {
+    const entry = name.trim().toLowerCase();
+    if (!entry || s.net.clientBlacklist.includes(entry)) return;
+    net({ clientBlacklist: [...s.net.clientBlacklist, entry] });
+    toast.success(t("settings.blockAdded", { name: entry }));
+  };
   return (
     <>
       <SettingsCard title={t("card.speed")}>
@@ -148,6 +164,40 @@ export function NetworkSection({ s, set, locks }: SectionProps) {
           <ListField label={t("settings.trackerList")} help={t("settings.trackerListHelp")}
             placeholder="udp://tracker.example.org:1337/announce"
             value={s.trackers.list} onChange={(list) => set({ ...s, trackers: { ...s.trackers, list } })} />
+        )}
+      </SettingsCard>
+
+      <SettingsCard title={t("card.clientFilter")}>
+        <ListField label={t("settings.clientBlacklist")} help={t("settings.clientBlacklistHelp")}
+          placeholder="gopeed"
+          value={s.net.clientBlacklist} onChange={(clientBlacklist) => net({ clientBlacklist })} />
+      </SettingsCard>
+
+      <SettingsCard
+        title={t("card.seenClients")}
+        action={
+          <Button size="sm" variant="ghost" onClick={loadClients}>
+            <RefreshCw className="size-3.5" data-icon="inline-start" /> {t("settings.seenClientsRefresh")}
+          </Button>
+        }
+      >
+        {seen && seen.length > 0 ? (
+          seen.map((c) => {
+            const name = c.clientName || c.peerIdPrefix;
+            return (
+              <div key={`${c.clientName}|${c.peerIdPrefix}`} className="flex items-center gap-3 px-4 py-2.5">
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm">{name || "—"}</p>
+                  <p className="truncate text-xs text-muted-foreground">
+                    {[c.peerIdPrefix, c.ips.slice(0, 2).join(" "), `×${c.connections}`].filter(Boolean).join(" · ")}
+                  </p>
+                </div>
+                <Button size="sm" variant="outline" onClick={() => block(name)}>{t("settings.block")}</Button>
+              </div>
+            );
+          })
+        ) : (
+          <p className="px-4 py-3 text-xs text-muted-foreground">{t("settings.seenClientsEmpty")}</p>
         )}
       </SettingsCard>
 
