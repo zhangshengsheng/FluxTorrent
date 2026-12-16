@@ -40,11 +40,16 @@ type Server struct {
 	// secMu serializes read-modify-write updates of the security settings
 	// (PUT /api/security and key rotation) so neither loses the other's change.
 	secMu sync.Mutex
+
+	// updater answers "is there a newer release?" for GET /api/version. It is
+	// lazy: the first query starts the check, so tests and headless installs
+	// never hit the network.
+	updater *updateChecker
 }
 
 // New builds the API server. ui is the embedded web/dist filesystem (may be nil).
 func New(eng *engine.Engine, store *config.Store, ui fs.FS) *Server {
-	s := &Server{eng: eng, store: store, ui: ui, hub: newHub(), auth: newAuthState(), start: time.Now(), bootNet: store.Get().Net}
+	s := &Server{eng: eng, store: store, ui: ui, hub: newHub(), auth: newAuthState(), start: time.Now(), bootNet: store.Get().Net, updater: newUpdateChecker()}
 	go s.hub.run()
 	go s.broadcastLoop()
 	return s
@@ -87,6 +92,7 @@ func (s *Server) Handler() http.Handler {
 
 	mux.HandleFunc("GET /api/events", s.hub.serveWS)
 	mux.HandleFunc("GET /api/health", s.health)
+	mux.HandleFunc("GET /api/version", s.getVersion)
 	mux.HandleFunc("GET /api/disk", s.diskInfo)
 	mux.HandleFunc("GET /api/disk/orphans", s.listOrphans)
 	mux.HandleFunc("DELETE /api/disk/orphans", s.cleanOrphans)

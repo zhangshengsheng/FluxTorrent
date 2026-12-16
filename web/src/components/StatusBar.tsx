@@ -1,6 +1,7 @@
-import { ArrowDown, ArrowUp, HardDrive } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpCircle, HardDrive } from "lucide-react";
 import { fmtSize, fmtSpeed } from "@/util";
 import { useI18n } from "@/i18n";
+import type { UpdateStatus } from "@/api";
 
 export interface DiskInfo {
   available: boolean;
@@ -24,12 +25,14 @@ export function StatusBar({
   down,
   up,
   version,
+  update,
   disk,
 }: {
   count: number;
   down: number;
   up: number;
   version: string;
+  update?: UpdateStatus;
   disk?: DiskInfo;
 }) {
   const { t } = useI18n();
@@ -49,6 +52,21 @@ export function StatusBar({
         <GitHubMark className="size-3.5" />
         <span className="tabular">v{version}</span>
       </a>
+
+      {update?.updateAvailable && (
+        <a
+          href={update.url || `${REPO}/releases`}
+          target="_blank"
+          rel="noreferrer"
+          className="flex items-center gap-1.5 rounded px-1.5 py-0.5 font-medium text-amber-400 transition-colors hover:bg-amber-400/15 hover:text-amber-300"
+          title={t("status.updateAvailable", { v: update.latest ?? "" })}
+        >
+          <ArrowUpCircle className="size-3.5 shrink-0" />
+          <span className="hidden whitespace-nowrap sm:inline">
+            {t("status.updateAvailable", { v: update.latest ?? "" })}
+          </span>
+        </a>
+      )}
 
       {disk?.available && (
         <span

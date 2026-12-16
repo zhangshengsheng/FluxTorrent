@@ -60,6 +60,7 @@ export const en: Dict = {
   "status.up": "Up",
   "status.disk": "Disk",
   "status.diskFree": "{free} free of {total}",
+  "status.updateAvailable": "v{v} available",
 
   // table columns
   "col.name": "Name",

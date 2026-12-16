@@ -11,7 +11,7 @@ import {
   X,
   LogOut,
 } from "lucide-react";
-import { api, connectEvents, setStreamToken, type TorrentInfo } from "./api";
+import { api, connectEvents, setStreamToken, type TorrentInfo, type UpdateStatus } from "./api";
 import { copyText, shortName } from "./util";
 import { useI18n } from "./i18n";
 import { useConfirm } from "@/components/ConfirmDialog";
@@ -60,6 +60,7 @@ export default function App({
   const [link, setLink] = useState("");
   const [adding, setAdding] = useState(false);
   const [version, setVersion] = useState("");
+  const [update, setUpdate] = useState<UpdateStatus | undefined>();
   const [disk, setDisk] = useState<DiskInfo | undefined>();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const isDesktop = useIsDesktop();
@@ -90,6 +91,15 @@ export default function App({
     const pull = () => api.disk().then(setDisk).catch(() => {});
     pull();
     const id = setInterval(pull, 15000);
+    return () => clearInterval(id);
+  }, []);
+
+  // New-release notice. The server caches the GitHub lookup, so polling is
+  // cheap and never blocks; a failure just leaves the notice hidden.
+  useEffect(() => {
+    const pull = () => api.version().then(setUpdate).catch(() => {});
+    pull();
+    const id = setInterval(pull, 3600000);
     return () => clearInterval(id);
   }, []);
 
@@ -343,7 +353,7 @@ export default function App({
         </SheetContent>
       </Sheet>
 
-      <StatusBar count={totals.count} down={totals.down} up={totals.up} version={version} disk={disk} />
+      <StatusBar count={totals.count} down={totals.down} up={totals.up} version={version} update={update} disk={disk} />
     </div>
   );
 }

@@ -61,6 +61,7 @@ export const zh: Dict = {
   "status.up": "上传",
   "status.disk": "磁盘",
   "status.diskFree": "剩余 {free} / 共 {total}",
+  "status.updateAvailable": "新版本 {v}",
 
   // table columns
   "col.name": "名称",

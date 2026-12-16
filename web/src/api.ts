@@ -35,6 +35,19 @@ export interface PeerInfo {
   downKbps: number;
 }
 
+// UpdateStatus mirrors GET /api/version: whether a newer release exists.
+export interface UpdateStatus {
+  current: string;
+  latest?: string;
+  updateAvailable: boolean;
+  url?: string;
+  publishedAt?: string;
+  checkedAt?: number;
+  // disabled: FT_UPDATE_CHECK turned the check off on the server.
+  disabled?: boolean;
+  error?: string;
+}
+
 export interface TorrentInfo {
   hash: string;
   name: string;
@@ -276,6 +289,8 @@ export const api = {
   // Restart the server so restart-only settings apply (needs a login or token).
   restart: () => fetch("/api/restart", { method: "POST" }).then((r) => j<{ status: string }>(r)),
   health: () => fetch("/api/health").then((r) => j<{ version: string; uptime: number; activeTorrents: number; cacheMode: string }>(r)),
+  // Whether a newer release exists (cached on the server; never blocks).
+  version: () => fetch("/api/version").then((r) => j<UpdateStatus>(r)),
   disk: () =>
     fetch("/api/disk").then((r) =>
       j<{ path: string; available: boolean; totalBytes?: number; freeBytes?: number; usedBytes?: number }>(r)
