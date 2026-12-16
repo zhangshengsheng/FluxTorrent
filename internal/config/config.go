@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"net/url"
 	"os"
+	"path/filepath"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -167,10 +169,21 @@ const (
 	maxClientBlacklistEntryLen  = 64
 )
 
+// defaultDownloadDir is the container path on Linux and a per-user folder on
+// Windows, where a bare "/downloads" would resolve to an unwritable drive root.
+func defaultDownloadDir() string {
+	if runtime.GOOS == "windows" {
+		if home, err := os.UserHomeDir(); err == nil {
+			return filepath.Join(home, "Downloads", "FluxTorrent")
+		}
+	}
+	return "/downloads"
+}
+
 // Defaults returns the SPEC default settings.
 func Defaults() Settings {
 	return Settings{
-		Cache:             Cache{Mode: "ram", SizeMB: 1024, Path: "/downloads", ReadaheadMB: 64},
+		Cache:             Cache{Mode: "ram", SizeMB: 1024, Path: defaultDownloadDir(), ReadaheadMB: 64},
 		Seed:              Seed{Enabled: false, DropAfterPlayback: true, MaxRatio: 0, MaxMinutes: 0, PrivateAuto: true, PrivateMaxRatio: 1.0, PrivateMaxMinutes: 4320},
 		Net:               Net{ListenHost: "0.0.0.0", ListenPort: 7001, BTPort: 42069, DHT: true, MaxConns: 200, DownKbps: 0, UpKbps: 0, EncryptHeaders: false, IPv6: true, UTP: true, DisconnectTimeoutSec: 0, ClientBlacklist: []string{defaultClientBlacklist}},
 		Trackers:          Trackers{List: append([]string(nil), DefaultTrackers...)},
@@ -481,7 +494,7 @@ func normalize(cfg *Settings) {
 		cfg.Cache.ReadaheadMB = 1
 	}
 	if cfg.Cache.Path == "" {
-		cfg.Cache.Path = "/downloads"
+		cfg.Cache.Path = defaultDownloadDir()
 	}
 	if cfg.Net.ListenHost == "" {
 		cfg.Net.ListenHost = "0.0.0.0"

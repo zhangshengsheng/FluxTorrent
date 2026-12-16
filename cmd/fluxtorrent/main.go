@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"syscall"
 	"time"
@@ -23,9 +24,14 @@ import (
 )
 
 func main() {
-	configDir := getenv("FT_CONFIG_DIR", "/config")
+	configDir := getenv("FT_CONFIG_DIR", defaultConfigDir())
 	if err := os.MkdirAll(configDir, 0o755); err != nil {
 		log.Fatalf("config dir: %v", err)
+	}
+	// A windowed build has no console, so keep a log file from the very start:
+	// even a failure to bind the port should leave a trace.
+	if desktopMode() {
+		redirectLogs(configDir)
 	}
 
 	store, err := config.Open(filepath.Join(configDir, "fluxtorrent.db"))
@@ -77,6 +83,28 @@ func main() {
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, syscall.SIGINT, syscall.SIGTERM)
 	restarting := false
+
+	// Desktop build: show the UI in its own window. Closing the window is a
+	// shutdown request; if no window can be created we keep serving HTTP and the
+	// user can open the URL in a browser.
+	if desktopMode() {
+		host := cfg.Net.ListenHost
+		if host == "" || host == "0.0.0.0" || host == "::" {
+			host = "127.0.0.1"
+		}
+		uiAddr := net.JoinHostPort(host, strconv.Itoa(cfg.Net.ListenPort))
+		go func() {
+			// Do not race the listener: navigating before it accepts would render
+			// a connection error instead of the UI.
+			waitListening(uiAddr)
+			if err := serveWindow("http://" + uiAddr); err != nil {
+				log.Printf("window: %v — open http://%s in a browser", err, uiAddr)
+				return
+			}
+			stop <- syscall.SIGTERM
+		}()
+	}
+
 	select {
 	case <-stop:
 		fmt.Println()
@@ -115,4 +143,27 @@ func getenv(key, def string) string {
 		return v
 	}
 	return def
+}
+
+// defaultConfigDir keeps the container path on Linux and gives Windows a
+// per-user location, so running the exe needs no administrator rights.
+func defaultConfigDir() string {
+	if runtime.GOOS == "windows" {
+		if dir, err := os.UserConfigDir(); err == nil {
+			return filepath.Join(dir, "FluxTorrent")
+		}
+	}
+	return "/config"
+}
+
+// waitListening waits (briefly) until addr accepts connections, so a window
+// opened at startup does not race the listener and show a connection error.
+func waitListening(addr string) {
+	for i := 0; i < 100; i++ {
+		if c, err := net.DialTimeout("tcp", addr, 100*time.Millisecond); err == nil {
+			_ = c.Close()
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
 }

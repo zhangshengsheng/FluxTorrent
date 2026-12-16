@@ -1,0 +1,108 @@
+name: Release binaries
+
+# Self-contained binaries for the platforms FluxTorrent runs on outside Docker.
+# Pushing a version tag (v1.2.3) builds them and attaches the archives to that
+# GitHub Release; running the workflow by hand builds artifacts only.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - goos: linux
+            goarch: amd64
+          - goos: linux
+            goarch: arm64
+          - goos: windows
+            goarch: amd64
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      # The UI is embedded into the binary, so it has to exist before go build.
+      - name: Build UI
+        working-directory: web
+        run: |
+          npm ci
+          npm run build
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27"
+
+      # A tag is the version; a manual run gets a build-local one that compares
+      # older than every release, so it never raises an update notice.
+      - name: Derive version
+        id: ver
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+          else
+            echo "version=0.0.0-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build and package
+        env:
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+          CGO_ENABLED: "0"
+          VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          set -euo pipefail
+          name="fluxtorrent_${VERSION}_${GOOS}_${GOARCH}"
+          mkdir -p out
+          if [[ "$GOOS" == "windows" ]]; then
+            bin=out/fluxtorrent.exe
+          else
+            bin=out/fluxtorrent
+          fi
+          flags="-s -w -X github.com/zhangshengsheng/FluxTorrent/internal/api.Version=${VERSION}"
+          if [[ "$GOOS" == "windows" ]]; then
+            # No console window: the UI opens in its own WebView2 window.
+            flags="$flags -H=windowsgui"
+          fi
+          go build -trimpath -ldflags="$flags" -o "$bin" ./cmd/fluxtorrent
+          cd out
+          if [[ "$GOOS" == "windows" ]]; then
+            zip -q "${name}.zip" fluxtorrent.exe
+            rm fluxtorrent.exe
+          else
+            tar -czf "${name}.tar.gz" fluxtorrent
+            rm fluxtorrent
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.goos }}-${{ matrix.goarch }}
+          path: out/*
+          if-no-files-found: error
+
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Publish to the GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "$TAG" --generate-notes
+          gh release upload "$TAG" artifacts/* --clobber
