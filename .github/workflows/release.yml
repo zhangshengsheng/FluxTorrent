@@ -267,5 +267,32 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ github.ref_name }}
         run: |
-          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "$TAG" --generate-notes
-          gh release upload "$TAG" artifacts/* --clobber
+          set -o pipefail
+          {
+            gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "$TAG" --generate-notes
+            gh release upload "$TAG" artifacts/* --clobber
+          } 2>&1 | tee "${RUNNER_TEMP}/gh.log"
+
+      # Same reason as the android job: a failing step is invisible from outside.
+      - name: Publish the failure log
+        if: failure()
+        env:
+          SHA: ${{ github.sha }}
+        run: |
+          set -u
+          mkdir -p diag
+          {
+            echo "sha: ${SHA}"
+            echo "tag: ${{ github.ref_name }}"
+            echo "--- artifacts ---"
+            ls -l artifacts 2>&1 || true
+            echo
+            echo "--- gh ---"
+            tail -c 4000 "${RUNNER_TEMP}/gh.log" 2>/dev/null || echo "(no gh log)"
+          } > diag/ci.log
+          cd diag
+          git init -q
+          git checkout -q -b ci-diag
+          git add ci.log
+          git -c user.email=ci@local -c user.name=ci commit -qm "release diagnostics for ${SHA}"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" ci-diag:ci-diag
