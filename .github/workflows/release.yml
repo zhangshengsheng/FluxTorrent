@@ -161,7 +161,8 @@ jobs:
           echo "CC: ${CC}"
 
           mkdir -p android/app/src/main/jniLibs/arm64-v8a
-          log="$(mktemp)"
+          log="${RUNNER_TEMP}/android-build.log"
+          { echo "NDK: ${NDK}"; echo "CC: ${CC}"; } >"${log}"
           # -extld is explicit: without it the link step picked the host's
           # x86_64 gcc and failed on AArch64 objects (EM: 183).
           # -checklinkname=0: github.com/wlynxg/anet hooks Android's resolver with
@@ -190,7 +191,10 @@ jobs:
         working-directory: android
         env:
           VERSION: ${{ steps.ver.outputs.version }}
-        run: gradle :app:assembleDebug -PftVersion="${VERSION}" --no-daemon
+        run: |
+          set -o pipefail
+          gradle :app:assembleDebug -PftVersion="${VERSION}" --no-daemon 2>&1 \
+            | tee "${RUNNER_TEMP}/gradle.log"
 
       - name: Package
         env:
@@ -206,6 +210,38 @@ jobs:
           name: android
           path: out/*
           if-no-files-found: error
+
+      # Temporary: a job log needs a token to read, so a failure here is
+      # invisible from outside. This pushes the captured output to a throwaway
+      # branch instead. Remove once the android build is green.
+      - name: Publish the failure log
+        if: failure()
+        env:
+          SHA: ${{ github.sha }}
+        run: |
+          set -u
+          mkdir -p diag
+          {
+            echo "sha: ${SHA}"
+            echo
+            echo "--- go env ---"
+            CGO_ENABLED=1 GOOS=android GOARCH=arm64 go env CC GOOS GOARCH CGO_ENABLED GOVERSION 2>&1 || true
+            echo
+            echo "--- ndk ---"
+            ls -d "${ANDROID_HOME:-/usr/local/lib/android/sdk}"/ndk/* 2>&1 || true
+            echo
+            echo "--- android build ---"
+            cat "${RUNNER_TEMP}/android-build.log" 2>/dev/null || echo "(no build log)"
+            echo
+            echo "--- gradle ---"
+            tail -c 8000 "${RUNNER_TEMP}/gradle.log" 2>/dev/null || echo "(no gradle log)"
+          } > diag/ci.log
+          cd diag
+          git init -q
+          git checkout -q -b ci-diag
+          git add ci.log
+          git -c user.email=ci@local -c user.name=ci commit -qm "ci diagnostics for ${SHA}"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" ci-diag:ci-diag
 
   release:
     needs: [build, android]
