@@ -163,6 +163,10 @@ jobs:
           mkdir -p android/app/src/main/jniLibs/arm64-v8a
           log="${RUNNER_TEMP}/android-build.log"
           { echo "NDK: ${NDK}"; echo "CC: ${CC}"; } >"${log}"
+          # -tags nosqlite: with cgo on, anacrolix/torrent selects go-llsqlite for
+          # its piece completion, and that package links prebuilt x86_64 objects,
+          # which the aarch64 linker rejects. nosqlite switches it to the pure-Go
+          # bolt implementation instead.
           # -extld is explicit: without it the link step picked the host's
           # x86_64 gcc and failed on AArch64 objects (EM: 183).
           # -checklinkname=0: github.com/wlynxg/anet hooks Android's resolver with
@@ -170,7 +174,7 @@ jobs:
           # link time. Only the android build of that dependency takes this path,
           # which is why linux and windows link fine.
           if ! CGO_ENABLED=1 GOOS=android GOARCH=arm64 CC="${CC}" \
-            go build -work -x -trimpath -buildmode=pie \
+            go build -trimpath -buildmode=pie -tags nosqlite \
             -ldflags="-s -w -checklinkname=0 -extld=${CC} -X github.com/zhangshengsheng/FluxTorrent/internal/api.Version=${VERSION}" \
             -o android/app/src/main/jniLibs/arm64-v8a/libfluxtorrent.so ./cmd/fluxtorrent \
             >"${log}" 2>&1; then
@@ -179,19 +183,6 @@ jobs:
             env_note="CC=${CC}%0Ago env CC=$(CGO_ENABLED=1 GOOS=android GOARCH=arm64 go env CC)%0A"
             msg="${env_note}$(tail -c 2500 "${log}" | sed -e 's/%/%25/g' | sed -e ':a' -e 'N' -e '$!ba' -e 's/\n/%0A/g')"
             echo "::error::android/arm64 build failed:%0A${msg}"
-            # -work keeps the link directory, so the offending objects can be
-            # identified instead of guessed at.
-            workdir="$(sed -n 's/^WORK=//p' "${log}" | head -n 1)"
-            {
-              echo
-              echo "--- WORK=${workdir} ---"
-              echo "--- non-aarch64 objects ---"
-              file "${workdir}"/*.o 2>/dev/null | grep -vi 'aarch64' | head -n 20 || true
-              echo "--- compilers invoked ---"
-              grep -oE '(aarch64-linux-android26-clang|[a-z0-9_-]*gcc)' "${log}" | sort | uniq -c | head -n 10 || true
-              echo "--- cgo/cc commands ---"
-              grep -m 6 -E '^gcc|^/usr/bin/gcc|clang .*\.c' "${log}" | cut -c1-240 || true
-            } >>"${log}"
             exit 1
           fi
           file android/app/src/main/jniLibs/arm64-v8a/libfluxtorrent.so
