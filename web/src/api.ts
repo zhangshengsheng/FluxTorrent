@@ -154,6 +154,16 @@ export interface SeenClient {
   lastSeen: number;
 }
 
+// A peer connection that is open right now (mirrors engine.LiveClient).
+export interface LiveClient {
+  clientName: string;
+  peerId: string;
+  address: string;
+  torrent: string;
+  seeder: boolean;
+  downKbps: number;
+}
+
 export interface AddResult {
   hash: string;
   name: string;
@@ -259,6 +269,7 @@ export const api = {
   // and a repeated submission is answered idempotently by the server.
   tasks: () => fetch("/api/tasks").then((r) => j<TaskRecord[]>(r)),
   clients: () => fetch("/api/clients").then((r) => j<SeenClient[]>(r)),
+  liveClients: () => fetch("/api/clients/live").then((r) => j<LiveClient[]>(r)),
   submitTask: (link: string, source = "api") =>
     fetch("/api/tasks", {
       method: "POST",

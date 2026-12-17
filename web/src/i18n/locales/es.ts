@@ -229,6 +229,10 @@ export const es: Dict = {
   "settings.seenClientsEmpty": "Aún no hay registros. Un cliente aparece aquí unos 5 segundos después de conectarse.",
   "settings.block": "Bloquear",
   "settings.blockAdded": "Añadido a la lista negra; guarda para aplicar: {name}",
+  "settings.livePeers": "Conectados ahora ({n})",
+  "settings.livePeersEmpty": "Ahora mismo no hay peers conectados.",
+  "settings.seenClients": "Vistos antes",
+  "settings.seeder": "sembrando",
 
   // help modal
   "help.open": "Ayuda",

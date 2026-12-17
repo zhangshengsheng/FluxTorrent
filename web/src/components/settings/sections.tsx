@@ -4,7 +4,7 @@
 import { useEffect, useState } from "react";
 import { HardDrive, Loader2, MemoryStick, RefreshCw, Trash2 } from "lucide-react";
 import { toast } from "sonner";
-import { api, type EnvLock, type SeenClient, type Settings } from "@/api";
+import { api, type EnvLock, type LiveClient, type SeenClient, type Settings } from "@/api";
 import { fmtSize } from "@/util";
 import { useI18n } from "@/i18n";
 import { useConfirm } from "@/components/ConfirmDialog";
@@ -117,8 +117,11 @@ export function NetworkSection({ s, set, locks }: SectionProps) {
   // Peers the enforcer has seen. Blocking one only fills the blacklist field, so
   // the usual save path stays the single way anything is applied.
   const [seen, setSeen] = useState<SeenClient[] | null>(null);
+  // Peers whose connection is open right now (GET /api/clients/live).
+  const [live, setLive] = useState<LiveClient[] | null>(null);
   const loadClients = () => {
     api.clients().then(setSeen).catch(() => setSeen([]));
+    api.liveClients().then(setLive).catch(() => setLive([]));
   };
   useEffect(() => {
     loadClients();
@@ -181,6 +184,35 @@ export function NetworkSection({ s, set, locks }: SectionProps) {
           </Button>
         }
       >
+        <p className="px-4 pt-3 pb-1 text-xs font-medium text-muted-foreground">
+          {t("settings.livePeers", { n: live?.length ?? 0 })}
+        </p>
+        {live && live.length > 0 ? (
+          live.map((c, i) => {
+            const name = c.clientName || c.peerId;
+            return (
+              <div key={`${c.torrent}|${c.address}|${c.peerId}|${i}`} className="flex items-center gap-3 px-4 py-2.5">
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm">{name || "—"}</p>
+                  <p className="truncate text-xs text-muted-foreground">
+                    {[
+                      c.torrent,
+                      c.address,
+                      c.peerId,
+                      c.seeder ? t("settings.seeder") : "",
+                      c.downKbps > 0 ? `↓ ${c.downKbps} ${t("unit.kbps")}` : "",
+                    ].filter(Boolean).join(" · ")}
+                  </p>
+                </div>
+                <Button size="sm" variant="outline" onClick={() => block(name)}>{t("settings.block")}</Button>
+              </div>
+            );
+          })
+        ) : (
+          <p className="px-4 pb-3 text-xs text-muted-foreground">{t("settings.livePeersEmpty")}</p>
+        )}
+
+        <p className="px-4 pt-3 pb-1 text-xs font-medium text-muted-foreground">{t("settings.seenClients")}</p>
         {seen && seen.length > 0 ? (
           seen.map((c) => {
             const name = c.clientName || c.peerIdPrefix;

@@ -231,6 +231,10 @@ export const zh: Dict = {
   "settings.seenClientsEmpty": "暂无记录。客户端连接后约 5 秒内会出现在这里。",
   "settings.block": "禁止",
   "settings.blockAdded": "已加入黑名单，保存后生效：{name}",
+  "settings.livePeers": "当前连接（{n}）",
+  "settings.livePeersEmpty": "当前没有已连接的 peer。",
+  "settings.seenClients": "来访记录（历史）",
+  "settings.seeder": "做种中",
 
   // help modal
   "help.open": "帮助",

@@ -281,3 +281,69 @@ func (r *clientRegistry) list() []SeenClient {
 func (e *Engine) SeenClients() []SeenClient {
 	return e.seen.list()
 }
+
+// LiveClient 是此刻仍在连接中的一个 peer（GET /api/clients/live）。
+type LiveClient struct {
+	ClientName string `json:"clientName"`
+	PeerID     string `json:"peerId"`
+	Address    string `json:"address"`
+	Torrent    string `json:"torrent"`
+	Seeder     bool   `json:"seeder"`
+	DownKbps   int64  `json:"downKbps"`
+}
+
+// maxLiveClients 限制快照大小：热门种子的连接数可能上百，设置页只需要一个代表集。
+const maxLiveClients = 200
+
+// LiveClients 返回当前仍打开的 peer 连接。
+func (e *Engine) LiveClients() []LiveClient {
+	e.mu.Lock()
+	ms := make([]*managed, 0, len(e.managed))
+	for _, m := range e.managed {
+		ms = append(ms, m)
+	}
+	e.mu.Unlock()
+
+	out := make([]LiveClient, 0, 32)
+	for _, m := range ms {
+		conns := m.t.PeerConns()
+		if len(conns) == 0 {
+			continue
+		}
+		numPieces := 0
+		if m.t.Info() != nil {
+			numPieces = m.t.NumPieces()
+		}
+		name := m.t.Name()
+		for _, pc := range conns {
+			pid := string(pc.PeerID[:])
+			// 与自身 PeerID 相同的连接就是 FluxTorrent 自己：不列出，也不能被禁止。
+			if pid == e.selfPeerID {
+				continue
+			}
+			client, _ := pc.PeerClientName.Load().(string)
+			addr := ""
+			if pc.RemoteAddr != nil {
+				addr = pc.RemoteAddr.String()
+			}
+			seeder := false
+			if numPieces > 0 {
+				if pp := pc.PeerPieces(); pp != nil && int(pp.GetCardinality()) >= numPieces {
+					seeder = true
+				}
+			}
+			out = append(out, LiveClient{
+				ClientName: strings.TrimSpace(client),
+				PeerID:     peerIDPrefix(pid),
+				Address:    addr,
+				Torrent:    name,
+				Seeder:     seeder,
+				DownKbps:   int64(pc.DownloadRate() * 8 / 1000),
+			})
+			if len(out) >= maxLiveClients {
+				return out
+			}
+		}
+	}
+	return out
+}

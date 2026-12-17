@@ -89,6 +89,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/rules", s.getRules)
 	mux.HandleFunc("PUT /api/rules", s.putRules)
 	mux.HandleFunc("GET /api/clients", s.getClients)
+	mux.HandleFunc("GET /api/clients/live", s.getLiveClients)
 
 	mux.HandleFunc("GET /api/events", s.hub.serveWS)
 	mux.HandleFunc("GET /api/health", s.health)
@@ -504,6 +505,12 @@ func (s *Server) putRules(w http.ResponseWriter, r *http.Request) {
 // stop seeding to them; FluxTorrent itself is never recorded or ban-able.
 func (s *Server) getClients(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, s.eng.SeenClients())
+}
+
+// getLiveClients returns the peer connections that are open right now, as
+// opposed to getClients which reports everyone we have ever seen.
+func (s *Server) getLiveClients(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, s.eng.LiveClients())
 }
 
 func (s *Server) health(w http.ResponseWriter, r *http.Request) {
