@@ -49,15 +49,18 @@ const (
 
 // Guard 是 Settings 中的反吸血配置节（JSON 字段沿用项目其余配置的 camelCase）。
 type Guard struct {
-	Enabled              bool            `json:"enabled"`
-	Mode                 string          `json:"mode"` // observe | aggressive | strict
-	FirstRunObserveHours int             `json:"firstRunObserveHours"`
-	FirstRunAt           int64           `json:"firstRunAt"` // 首次启用时刻；0 表示尚未开始
-	Rules                GuardRules      `json:"rules"`
-	Actions              GuardActions    `json:"actions"`
-	Identity             GuardIdentity   `json:"identity"`
-	Protection           GuardProtection `json:"protection"`
-	Storage              GuardStorage    `json:"storage"`
+	Enabled              bool   `json:"enabled"`
+	Mode                 string `json:"mode"` // observe | aggressive | strict
+	FirstRunObserveHours int    `json:"firstRunObserveHours"`
+	FirstRunAt           int64  `json:"firstRunAt"` // 首次启用时刻；0 表示尚未开始
+	// ObserveAllowBytes 是观察模式（含首次观察期）下每个 Peer 身份累计可从本节点
+	// 下载的字节上限；超过后立即断开且不再放行（默认 50 KiB）。
+	ObserveAllowBytes int64           `json:"observeAllowBytes"`
+	Rules             GuardRules      `json:"rules"`
+	Actions           GuardActions    `json:"actions"`
+	Identity          GuardIdentity   `json:"identity"`
+	Protection        GuardProtection `json:"protection"`
+	Storage           GuardStorage    `json:"storage"`
 	// Whitelist 为人工白名单：IP、CIDR，或客户端名/PeerID 的不区分大小写子串。
 	Whitelist []string `json:"whitelist"`
 	// MaliciousFingerprints 为本地维护的已知恶意指纹：客户端名/PeerID 子串。
@@ -237,7 +240,8 @@ func defaultGuard() Guard {
 	return Guard{
 		Enabled:              true,
 		Mode:                 GuardModeAggressive,
-		FirstRunObserveHours: 0, // 默认不设观察期：选中模式立即生效；需要先观察可自行配置
+		FirstRunObserveHours: 24,
+		ObserveAllowBytes:    50 << 10,
 		Rules: GuardRules{
 			ExcessiveUpload:       GuardExcessiveUpload{Enabled: true, RatioWarn: 1.5, RatioBan: 2.0, RatioSevere: 3.0, MinBytes: 64 << 20},
 			DuplicatePieceRequest: GuardDuplicatePieceRequest{Enabled: true, MinUniquePieces: 2, MinRepeatsPerPiece: 2, BanHours: 1},
@@ -286,6 +290,12 @@ func normalizeGuard(g *Guard) {
 	}
 	if g.FirstRunObserveHours > 720 {
 		g.FirstRunObserveHours = 720
+	}
+	if g.ObserveAllowBytes <= 0 {
+		g.ObserveAllowBytes = 50 << 10
+	}
+	if g.ObserveAllowBytes > 1<<30 {
+		g.ObserveAllowBytes = 1 << 30
 	}
 
 	ru := &g.Rules.ExcessiveUpload
