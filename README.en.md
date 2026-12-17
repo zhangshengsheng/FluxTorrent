@@ -19,6 +19,7 @@
 - [Connecting TSNX](#connecting-tsnx)
 - [Configuration](#configuration)
 - [Task rules](#task-rules)
+- [Anti-leech guard](#anti-leech-guard)
 - [Importing existing files](#importing-existing-files)
 - [Batch prefetch](#batch-prefetch)
 - [API reference](#api-reference)
@@ -50,6 +51,8 @@ To the client this is just a TorrServer. To the server it is a bunch of torrents
 | Integrity check | File sizes on disk are checked with 1% tolerance before claiming completion again; short files are re-downloaded |
 | Diagnosable | Peer count, tracker count, and last data time make a stuck task explainable |
 | Reuses existing data | Content downloaded by another BitTorrent client can be reused if the layout matches the torrent |
+| Automatic anti-leech | Detects excessive downloaders, duplicate requests, progress rewind, persistent leechers and more, then isolates or bans them under observe / aggressive / strict mode |
+| Client filter & visitor list | Configurable client blacklist (blocks `gopeed` by default); the settings page shows live connections and historical visitors with one-click blocking |
 
 ## How it works
 
@@ -196,6 +199,74 @@ The ledger is the heart of this thing. The rules:
 - **Self-recovery when stuck.** After 10 minutes without new data, existing peers are dropped and trackers are re-announced to try a different set of peers.
 - **Torrent saved as soon as metadata arrives.** Once metadata is available the `.torrent` is stored at `<cache path>/.torrents/<hash>.torrent`, useful for resubmission and troubleshooting.
 - **Visible and diagnosable.** The task page shows peer count, tracker count, and the last time data arrived, which is enough to explain a task sitting at 0%.
+
+## Anti-leech guard
+
+The **Anti-leech** section of the settings page provides automatic leech detection and aggressive connection banning (Guard). Evidence, bans, session records and historical progress are persisted in the bbolt database under `/config` and restored on restart. It **never bans FluxTorrent itself**: connections sharing our own peer ID are hard-skipped on every path.
+
+### Modes
+
+| Mode | Behaviour |
+|---|---|
+| `observe` | Collects and records evidence only; no automatic action |
+| `aggressive` (default) | Strong evidence or risk score ≥ 60 → temporary ban; ≥ 40 → 10-minute isolation; ≥ 20 → 60-second short isolation |
+| `strict` | Only strong evidence triggers an automatic temporary ban (1 hour) |
+
+The first enable starts with a configurable observation period (24 hours by default) running in observe mode. Click **End observation now** in the settings page, or call `POST /api/guard/mode`, to switch immediately and skip the rest of the period.
+
+### Detection rules
+
+| Rule | Trigger (all thresholds editable in settings or `guard.config`) |
+|---|---|
+| DET-001 Excessive download | Actual bytes sent to one identity (torrent + peer ID) exceed the torrent size: 1.5× records evidence, 2× is strong evidence, 3× is high risk, and traffic must exceed the minimum (64 MiB by default) |
+| DET-002 Duplicate owned-piece requests | The peer already advertised a piece via BITFIELD/HAVE yet requests it again (retransmits within 1 second are ignored); at least 2 distinct pieces with 2 repeats each by default |
+| DET-003 Progress rewind | After reconnecting, the claimed piece set loses a significant part of the historical maximum (defaults: at least 10 historical pieces, ≥ 7% loss) |
+| DET-004 Progress lag | The BT engine exposes no per-chunk sent-success event, so this rule is marked `unsupported` and never produces evidence or false bans |
+| DET-005 Persistent leeching | Observed ≥ 10 minutes, sent to the peer ≥ 64 MiB while receiving almost nothing back, the peer holds pieces we need and has requested data from us |
+| DET-006 Reconnect abuse | Connections for one torrent + IP exceed the threshold (10) within the window (300 s) |
+| DET-007 Fingerprint mismatch | Peer ID prefix contradicts the client name; adds 10 points only and does not ban by default |
+| DET-008 Known malicious fingerprint | Matches a locally maintained client name / peer ID substring; treated as strong evidence |
+| DET-009 Client blacklist | Matches `net.clientBlacklist` (default `["gopeed"]`; an explicit `[]` turns it off); disconnects immediately, bans the IP, and records Guard evidence |
+| DET-010 Protocol anomaly | Out-of-range piece index or invalid request length: isolate first, ban on repeats |
+
+Risk score takes the highest score per rule and sums across rules. A connection already under an active ban does not produce duplicate evidence; if persisting evidence fails, no punishment is executed.
+
+### Punishment and protection
+
+- **Escalating bans**: repeated hits for the same target within 30 days escalate through 1 hour → 24 hours → 7 days → 30 days → long-term (90 days by default). The sequence and long-term duration are configurable, and bans expire automatically.
+- **Ban scope**: strong evidence targets torrent + IP by default (turn `crossPeerIdCorrelation` off to target only torrent + peer ID); weaker actions use narrower scopes. Subnet bans are **never expanded automatically**; CIDR bans require explicit manual confirmation.
+- **Whitelist**: IP, CIDR, or case-insensitive client name / peer ID substrings. The whitelist overrides automatic actions while evidence is still recorded.
+- **Manual controls**: the settings page shows a live peer risk view, a **Blocked IPs** list (aggregating IPs banned dynamically by the client blacklist and Guard IP/CIDR bans), manual ban/unban and rolling back automatic bans. Rollback also clears in-memory risk scores so the same evidence cannot immediately re-ban.
+- **Visitors**: Settings → Network → **Visitors** shows both current connections and historical visitors, including client name, peer ID prefix, IP, torrent, traffic, risk score, matched rules, with one-click blocking.
+
+### Guard API
+
+All `/api/guard/*` endpoints live on the same HTTP port and follow the same authentication rules as `/api/*`:
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/api/guard/status` | Effective mode, online/at-risk peer counts, active bans, auto bans and restores today, rule hit counts, rule capabilities |
+| GET | `/api/guard/config` | Read Guard configuration |
+| PUT | `/api/guard/config` | Replace Guard configuration (normalized and persisted) |
+| GET | `/api/guard/peers` | Live peer risk snapshots (traffic, progress, risk score, matched rules, ban status) |
+| GET | `/api/guard/evidence?limit=100` | Structured evidence, newest first |
+| GET | `/api/guard/bans` | Ban records with status (active/expired/released/rolled back) and execution result |
+| GET | `/api/guard/blocked-ips` | Currently effective IP/CIDR blocks (client-blacklist dynamic IP bans + Guard IP/CIDR bans) |
+| POST | `/api/guard/bans` | Manual ban for `ip_torrent`, `peer_key`, `session`, or `network_prefix`; CIDR requires `cidrConfirmed: true` |
+| DELETE | `/api/guard/bans/{id}` | Lift a ban manually |
+| POST | `/api/guard/whitelist` | Add a whitelist entry `{"value":"..."}` |
+| DELETE | `/api/guard/whitelist/{id}` | Remove a whitelist entry (by index or entry value) |
+| POST | `/api/guard/mode` | Switch mode `{"mode":"observe|aggressive|strict"}` and end the first-run observation period |
+| POST | `/api/guard/rollback` | Roll back automatic bans; pass `{"ruleId":"DET-001"}` to limit it to one rule |
+
+Visitor and live connection endpoints:
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/api/clients` | Historical visiting clients (client name, peer ID prefix, IPs, connection count, first/last seen) |
+| GET | `/api/clients/live` | Currently connected peers (client name, address, torrent, seeding flag, download rate) |
+
+> Note: the current BT engine has no per-peer rate limiting, so the throttle/choke tiers degrade to disconnecting the session and briefly blocking reconnection. Every action and its execution result is recorded in the ban record.
 
 ## Importing existing files
 

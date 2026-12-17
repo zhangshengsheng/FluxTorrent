@@ -106,6 +106,7 @@ export interface Settings {
   noPeersTimeoutSec: number;
   releaseDelaySec: number;
   apiToken: string;
+  guard: GuardSettings;
 }
 
 // A setting an FT_* variable overrides at every boot. value is what the
@@ -152,6 +153,127 @@ export interface SeenClient {
   connections: number;
   firstSeen: number;
   lastSeen: number;
+}
+
+// --- 反吸血 Guard（mirrors internal/config/guard.go, internal/engine/guard.go） ---
+
+export interface GuardSettings {
+  enabled: boolean;
+  mode: "observe" | "aggressive" | "strict";
+  firstRunObserveHours: number;
+  firstRunAt: number;
+  rules: {
+    excessiveUpload: { enabled: boolean; ratioWarn: number; ratioBan: number; ratioSevere: number; minBytes: number };
+    duplicatePieceRequest: { enabled: boolean; minUniquePieces: number; minRepeatsPerPiece: number; banHours: number };
+    progressRewind: { enabled: boolean; minPieceCount: number; minLossRatio: number; banHours: number };
+    progressLag: { enabled: boolean; graceSeconds: number; minMissingPieces: number; probeBeforeLongBan: boolean };
+    uploadImbalance: { enabled: boolean; minObservationSeconds: number; minDownloadBytes: number; requireUploadOpportunity: boolean };
+    reconnectAbuse: { enabled: boolean; windowSeconds: number; maxReconnects: number };
+    clientFingerprint: { enabled: boolean; banOnMismatchAlone: boolean };
+    knownMalicious: { enabled: boolean };
+    protocolAnomaly: { enabled: boolean };
+  };
+  actions: { throttleKiB: number; banHours: number[]; longTermAfterStrikes: number; longTermHours: number; autoUnban: boolean };
+  identity: { ipv4Grouping: string; ipv6Prefix: number; crossPeerIdCorrelation: boolean };
+  protection: {
+    autoCidrBan: boolean;
+    cidrBanRequiresConfirmation: boolean;
+    whitelistEnabled: boolean;
+    allowManualUnban: boolean;
+    blacklistOverWhitelist: boolean;
+  };
+  storage: { persistPeerHistory: boolean; persistBans: boolean; eventRetentionDays: number };
+  whitelist: string[];
+  maliciousFingerprints: string[];
+}
+
+export interface GuardStatus {
+  enabled: boolean;
+  mode: string;
+  effectiveMode: string;
+  firstRunUntil?: number;
+  observing: boolean;
+  onlinePeers: number;
+  riskPeers: number;
+  activeBans: number;
+  autoBansToday: number;
+  restoredToday: number;
+  ruleHits: Record<string, number>;
+  recentActions: GuardBan[];
+  capabilities: Record<string, string>;
+  whitelistCount: number;
+  droppedEvents: number;
+}
+
+export interface GuardPeer {
+  sessionId: string;
+  torrentId: string;
+  torrentName?: string;
+  ip: string;
+  port?: number;
+  peerId?: string;
+  peerIdPrefix?: string;
+  clientName?: string;
+  connectedAt: number;
+  durationSec: number;
+  uploadedBytes: number;
+  downloadedBytes: number;
+  progress: number;
+  riskScore: number;
+  rules: string[];
+  status: string;
+  activeBanId?: string;
+  banExpiresAt?: number;
+  banReason?: string;
+}
+
+export interface GuardBan {
+  id: string;
+  torrentId?: string;
+  torrentName?: string;
+  targetType: string;
+  targetValue: string;
+  reason: string;
+  ruleId?: string;
+  evidenceIds: string[];
+  createdAt: number;
+  expiresAt?: number;
+  isPermanent: boolean;
+  source: string;
+  status: string;
+  releasedAt?: number;
+  releasedBy?: string;
+  executed: boolean;
+  executionError?: string;
+  strike?: number;
+  peerIdPrefix?: string;
+}
+
+export interface GuardBlockedIP {
+  value: string;
+  kind: string; // ip | cidr
+  source: string; // clientBlacklist | auto | manual
+  reason?: string;
+  torrentId?: string;
+  banId?: string;
+  expiresAt?: number;
+}
+
+export interface GuardEvidence {
+  id: string;
+  sessionId?: string;
+  torrentId: string;
+  torrentName?: string;
+  ip: string;
+  port?: number;
+  peerId?: string;
+  clientName?: string;
+  ruleId: string;
+  severity: string;
+  score: number;
+  details?: Record<string, unknown>;
+  createdAt: number;
+  ruleVersion: string;
 }
 
 // A peer connection that is open right now (mirrors engine.LiveClient).
@@ -270,6 +392,33 @@ export const api = {
   tasks: () => fetch("/api/tasks").then((r) => j<TaskRecord[]>(r)),
   clients: () => fetch("/api/clients").then((r) => j<SeenClient[]>(r)),
   liveClients: () => fetch("/api/clients/live").then((r) => j<LiveClient[]>(r)),
+
+  // 反吸血 Guard
+  guardStatus: () => fetch("/api/guard/status").then((r) => j<GuardStatus>(r)),
+  guardPeers: () => fetch("/api/guard/peers").then((r) => j<GuardPeer[]>(r)),
+  guardBans: () => fetch("/api/guard/bans").then((r) => j<GuardBan[]>(r)),
+  guardBlockedIPs: () => fetch("/api/guard/blocked-ips").then((r) => j<GuardBlockedIP[]>(r)),
+  guardEvidence: (limit = 50) => fetch(`/api/guard/evidence?limit=${limit}`).then((r) => j<GuardEvidence[]>(r)),
+  guardMode: (mode: string) =>
+    fetch("/api/guard/mode", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ mode }),
+    }).then((r) => j<GuardStatus>(r)),
+  guardRollback: (ruleId = "") =>
+    fetch("/api/guard/rollback", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ruleId }),
+    }).then((r) => j<{ released: number }>(r)),
+  guardUnban: (id: string) =>
+    fetch(`/api/guard/bans/${encodeURIComponent(id)}`, { method: "DELETE" }).then((r) => j<GuardBan>(r)),
+  guardBan: (body: { torrentId?: string; targetType: string; targetValue: string; reason: string; hours?: number; permanent?: boolean; cidrConfirmed?: boolean }) =>
+    fetch("/api/guard/bans", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }).then((r) => j<GuardBan>(r)),
   submitTask: (link: string, source = "api") =>
     fetch("/api/tasks", {
       method: "POST",

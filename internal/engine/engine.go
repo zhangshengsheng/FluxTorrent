@@ -256,6 +256,9 @@ type Engine struct {
 	// seen 记录所有连接过我们的客户端（GET /api/clients）。
 	seen *clientRegistry
 
+	// guard 是自动反吸血与激进连接封禁引擎（guard.go，GET /api/guard/*）。
+	guard *guard
+
 	// selfPeerID 是本进程的 BEP20 PeerID（20 字符）：enforcer 用它做底层
 	// 自保护——与自身 PeerID 相同的连接永不记录、断开或封禁。
 	selfPeerID string
@@ -317,7 +320,12 @@ func New(store *config.Store) (*Engine, error) {
 	// 客户端黑名单（blacklist.go）：运行时动态 IP 封禁列表，挂到客户端的
 	// IPBlocklist 上（入站 accept 与出站拨号前都会被查询）。
 	bans := newIPBanList()
-	cc.IPBlocklist = bans
+	// 反吸血 Guard：注册内核回调并合并 CIDR 封禁列表（guard.go）。
+	g := newGuard(store, selfPeerID)
+	cc.IPBlocklist = newChainedBlocklist(bans, g.cidr)
+	cc.Callbacks.CompletedHandshake = g.onCompletedHandshake
+	cc.Callbacks.ReadMessage = g.onReadMessage
+	cc.Callbacks.PeerConnClosed = g.onPeerConnClosed
 
 	// BT 出口决策（最高优先级）：proxy_protocol_bt=direct:// 时强制直连，跳过
 	// 一切其他代理来源。HTTPProxy 只影响 tracker/webseed/元数据等 HTTP 请求，
@@ -357,16 +365,18 @@ func New(store *config.Store) (*Engine, error) {
 		fetchTransport: fetchTransport,
 		bans:           bans,
 		seen:           newClientRegistry(),
+		guard:          g,
 		selfPeerID:     selfPeerID,
 		managed:        map[string]*managed{},
 		hashLocks:      map[string]*hashLock{},
 		taskBytes:      map[string]int64{},
 	}
 	e.ApplyRateLimits(cfg.Net)
-	e.startSeedEnforcer()      // keepSeed ratio/time enforcement (SPEC §6.4)
-	e.startJanitor()           // disk retention: auto-free space + cap (SPEC §6.1)
-	e.startTaskWatcher()       // network task ledger: progress + completion (tasks.go)
-	e.startClientBlacklist()   // client blacklist: drop banned clients + ban their IPs
+	e.startSeedEnforcer()    // keepSeed ratio/time enforcement (SPEC §6.4)
+	e.startJanitor()         // disk retention: auto-free space + cap (SPEC §6.1)
+	e.startTaskWatcher()     // network task ledger: progress + completion (tasks.go)
+	e.startClientBlacklist() // client blacklist: drop banned clients + ban their IPs
+	e.guard.start(e)         // anti-leech guard: collect -> analyze -> policy -> enforce
 	return e, nil
 }
 
@@ -423,6 +433,9 @@ func (e *Engine) Close() {
 	}
 	e.managed = map[string]*managed{}
 	e.mu.Unlock()
+	if e.guard != nil {
+		e.guard.stopLoop()
+	}
 	e.cl.Close()
 	if e.disk != nil {
 		_ = e.disk.Close()

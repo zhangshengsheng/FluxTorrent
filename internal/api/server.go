@@ -91,6 +91,21 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/clients", s.getClients)
 	mux.HandleFunc("GET /api/clients/live", s.getLiveClients)
 
+	// 自动反吸血与激进连接封禁（guard.go in engine, guard.go in api）。
+	mux.HandleFunc("GET /api/guard/status", s.getGuardStatus)
+	mux.HandleFunc("GET /api/guard/config", s.getGuardConfig)
+	mux.HandleFunc("PUT /api/guard/config", s.putGuardConfig)
+	mux.HandleFunc("GET /api/guard/peers", s.getGuardPeers)
+	mux.HandleFunc("GET /api/guard/evidence", s.getGuardEvidence)
+	mux.HandleFunc("GET /api/guard/bans", s.getGuardBans)
+	mux.HandleFunc("GET /api/guard/blocked-ips", s.getGuardBlockedIPs)
+	mux.HandleFunc("POST /api/guard/bans", s.postGuardBan)
+	mux.HandleFunc("DELETE /api/guard/bans/{id}", s.deleteGuardBan)
+	mux.HandleFunc("POST /api/guard/whitelist", s.postGuardWhitelist)
+	mux.HandleFunc("DELETE /api/guard/whitelist/{id}", s.deleteGuardWhitelist)
+	mux.HandleFunc("POST /api/guard/mode", s.postGuardMode)
+	mux.HandleFunc("POST /api/guard/rollback", s.postGuardRollback)
+
 	mux.HandleFunc("GET /api/events", s.hub.serveWS)
 	mux.HandleFunc("GET /api/health", s.health)
 	mux.HandleFunc("GET /api/version", s.getVersion)

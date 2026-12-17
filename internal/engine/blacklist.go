@@ -77,6 +77,18 @@ func (b *ipBanList) reset() {
 	b.ips = map[string]iplist.Range{}
 }
 
+// list 返回当前被动态封禁的 IP（已排序快照）。
+func (b *ipBanList) list() []string {
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	out := make([]string, 0, len(b.ips))
+	for k := range b.ips {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
+}
+
 func (b *ipBanList) Lookup(ip net.IP) (iplist.Range, bool) {
 	if ip == nil {
 		return iplist.Range{}, false
@@ -147,8 +159,13 @@ func (e *Engine) enforceClientBlacklist() {
 			}
 			log.Printf("client-blacklist: dropping peer (client %q, id %q, torrent %s, matched %q)",
 				name, pid, t.InfoHash().HexString(), pattern)
-			if ip := remoteIP(pc); ip != nil {
+			ip := remoteIP(pc)
+			if ip != nil {
 				e.bans.add(ip)
+			}
+			// DET-009：把客户端黑名单命中记录进 Guard 证据，便于审计与状态展示。
+			if e.guard != nil {
+				e.guard.recordBlacklistHit(pc, t.InfoHash().HexString(), t.Name(), ip, name, pattern)
 			}
 			_ = pc.Close() // 已关闭的连接是幂等 no-op
 		}

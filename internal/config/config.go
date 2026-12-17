@@ -101,14 +101,16 @@ type Disk struct {
 
 // Settings is the full config object persisted in bbolt.
 type Settings struct {
-	Cache             Cache      `json:"cache"`
-	Seed              Seed       `json:"seed"`
-	Net               Net        `json:"net"`
-	Trackers          Trackers   `json:"trackers"`
-	Limits            Limits     `json:"limits"`
-	Compressed        Compressed `json:"compressed"`
-	Disk              Disk       `json:"disk"`
-	NoPeersTimeoutSec int        `json:"noPeersTimeoutSec"`
+	Cache      Cache      `json:"cache"`
+	Seed       Seed       `json:"seed"`
+	Net        Net        `json:"net"`
+	Trackers   Trackers   `json:"trackers"`
+	Limits     Limits     `json:"limits"`
+	Compressed Compressed `json:"compressed"`
+	Disk       Disk       `json:"disk"`
+	// Guard 是反吸血与激进连接封禁配置（guard.go）。
+	Guard             Guard `json:"guard"`
+	NoPeersTimeoutSec int   `json:"noPeersTimeoutSec"`
 	// ReleaseDelaySec keeps a torrent loaded for N s after its last stream
 	// closes before drop-after-playback / delete-after-playback act on it.
 	// Players close and reopen connections on every seek; releasing at once
@@ -165,8 +167,8 @@ const defaultClientBlacklist = "gopeed"
 
 // Bounds of Net.ClientBlacklist.
 const (
-	maxClientBlacklistEntries   = 50
-	maxClientBlacklistEntryLen  = 64
+	maxClientBlacklistEntries  = 50
+	maxClientBlacklistEntryLen = 64
 )
 
 // defaultDownloadDir is the container path on Linux and a per-user folder on
@@ -190,6 +192,7 @@ func Defaults() Settings {
 		Limits:            Limits{MaxActiveTorrents: 8},
 		Compressed:        Compressed{Reject: true},
 		Disk:              Disk{MaxGB: 0, GraceMinutes: 60, DeleteAfterSeed: true, DeleteAfterPlayback: true},
+		Guard:             defaultGuard(),
 		NoPeersTimeoutSec: 60,
 		ReleaseDelaySec:   60,
 		APIToken:          "",
@@ -296,7 +299,7 @@ func Open(path string) (*Store, error) {
 	}
 	s := &Store{db: db}
 	if err := db.Update(func(tx *bolt.Tx) error {
-		for _, b := range [][]byte{bSettings, bRules, bTorrents, bTasks} {
+		for _, b := range [][]byte{bSettings, bRules, bTorrents, bTasks, bGuardEvidence, bGuardBans, bGuardHistory, bGuardSessions} {
 			if _, err := tx.CreateBucketIfNotExists(b); err != nil {
 				return err
 			}
@@ -538,6 +541,7 @@ func normalize(cfg *Settings) {
 	if cfg.Disk.GraceMinutes < 0 {
 		cfg.Disk.GraceMinutes = 0
 	}
+	normalizeGuard(&cfg.Guard)
 }
 
 // normalizeTrackers keeps the valid, distinct tracker URLs (udp, http, https,

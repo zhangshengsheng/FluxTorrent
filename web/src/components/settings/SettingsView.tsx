@@ -3,7 +3,7 @@
 // but Access & security edit one draft of the settings document; a dot in the
 // list marks every section with unsaved changes, and one save bar saves them.
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { HardDrive, Languages, Network, Play, Share2, ShieldCheck, Trash2 } from "lucide-react";
+import { HardDrive, Languages, Network, Play, Share2, ShieldAlert, ShieldCheck, Trash2 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { toast } from "sonner";
 import { api, emitSettingsSaved, type EnvLock, type Settings } from "@/api";
@@ -23,8 +23,9 @@ import {
   type SectionProps,
 } from "@/components/settings/sections";
 import { SecuritySection } from "@/components/settings/SecuritySection";
+import { GuardSection } from "@/components/settings/GuardSection";
 
-export type SectionId = "storage" | "cleanup" | "network" | "seeding" | "playback" | "security" | "interface";
+export type SectionId = "storage" | "cleanup" | "network" | "seeding" | "playback" | "guard" | "security" | "interface";
 
 interface SectionDef {
   id: SectionId;
@@ -44,6 +45,7 @@ const SECTIONS: SectionDef[] = [
     slice: (s) => [s.noPeersTimeoutSec, s.limits, s.compressed],
     render: (p) => <PlaybackSection {...p} />,
   },
+  { id: "guard", icon: ShieldAlert, slice: (s) => s.guard, render: (p) => <GuardSection {...p} /> },
   { id: "security", icon: ShieldCheck },
   { id: "interface", icon: Languages },
 ];
