@@ -262,8 +262,6 @@ export const en: Dict = {
   "guard.peerBanned": "Peer banned manually for 24 hours",
   "guard.firstRunHours": "First-run observation",
   "guard.firstRunHoursHelp": "Hours to run in observe mode after first enable (0 = none).",
-  "guard.observeAllow": "Observation per-peer traffic cap",
-  "guard.observeAllowHelp": "In observe mode (including the first-run observation period), each peer identity may download at most this much from us; once exceeded the connection is closed and refused. Default 50 KB.",
   "guard.stat.online": "Online peers",
   "guard.stat.risk": "At-risk peers",
   "guard.stat.bans": "Active bans",

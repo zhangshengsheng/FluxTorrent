@@ -179,9 +179,6 @@ export function GuardSection({ s, set }: { s: Settings; set: (next: Settings) =>
         </SettingRow>
         <NumberField label={t("guard.firstRunHours")} help={t("guard.firstRunHoursHelp")} unit={t("unit.hours")}
           value={g.firstRunObserveHours} onChange={(firstRunObserveHours) => patch({ firstRunObserveHours })} />
-        <NumberField label={t("guard.observeAllow")} help={t("guard.observeAllowHelp")} unit="KB" min={1}
-          value={Math.round(g.observeAllowBytes / 1024)}
-          onChange={(v) => patch({ observeAllowBytes: Math.max(1, v) * 1024 })} />
       </SettingsCard>
 
       <SettingsCard title={t("guard.rule.excessive")}>

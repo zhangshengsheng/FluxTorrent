@@ -205,25 +205,6 @@ func TestGuardDET006ReconnectAbuse(t *testing.T) {
 	}
 }
 
-func TestGuardObserveAllowance(t *testing.T) {
-	_, g, cfg := testGuardEnv(t)
-	now := time.Now()
-	st := newTestSession(g, "so", "torO", "ee", "1.2.3.8", now)
-	st.identityKey = "p:torO|ee"
-	gcfg := cfg.Guard
-	gcfg.ObserveAllowBytes = 50 << 10
-	g.identities[st.identityKey] = &guardIdentity{Key: st.identityKey, TorrentID: "torO", IP: "1.2.3.8", Uploaded: 40 << 10}
-	g.enforceObserveAllowance(gcfg)
-	if st.fired["OBSERVE_CAP"] {
-		t.Fatal("peer under allowance must not be marked")
-	}
-	g.identities[st.identityKey].Uploaded = 60 << 10
-	g.enforceObserveAllowance(gcfg)
-	if !st.fired["OBSERVE_CAP"] {
-		t.Fatal("peer over allowance must be closed")
-	}
-}
-
 func TestGuardPolicyAndSelfProtection(t *testing.T) {
 	if a := decideGuardAction(config.GuardModeAggressive, true, 0); a != "ban" {
 		t.Fatalf("strong evidence should ban, got %q", a)

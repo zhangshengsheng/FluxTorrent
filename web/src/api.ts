@@ -162,7 +162,6 @@ export interface GuardSettings {
   mode: "observe" | "aggressive" | "strict";
   firstRunObserveHours: number;
   firstRunAt: number;
-  observeAllowBytes: number;
   rules: {
     excessiveUpload: { enabled: boolean; ratioWarn: number; ratioBan: number; ratioSevere: number; minBytes: number };
     duplicatePieceRequest: { enabled: boolean; minUniquePieces: number; minRepeatsPerPiece: number; banHours: number };
