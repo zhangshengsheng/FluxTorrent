@@ -237,7 +237,7 @@ func defaultGuard() Guard {
 	return Guard{
 		Enabled:              true,
 		Mode:                 GuardModeAggressive,
-		FirstRunObserveHours: 24,
+		FirstRunObserveHours: 0, // 默认不设观察期：选中模式立即生效；需要先观察可自行配置
 		Rules: GuardRules{
 			ExcessiveUpload:       GuardExcessiveUpload{Enabled: true, RatioWarn: 1.5, RatioBan: 2.0, RatioSevere: 3.0, MinBytes: 64 << 20},
 			DuplicatePieceRequest: GuardDuplicatePieceRequest{Enabled: true, MinUniquePieces: 2, MinRepeatsPerPiece: 2, BanHours: 1},

@@ -212,7 +212,7 @@ The **Anti-leech** section of the settings page provides automatic leech detecti
 | `aggressive` (default) | Strong evidence or risk score ≥ 60 → temporary ban; ≥ 40 → 10-minute isolation; ≥ 20 → 60-second short isolation |
 | `strict` | Only strong evidence triggers an automatic temporary ban (1 hour) |
 
-The first enable starts with a configurable observation period (24 hours by default) running in observe mode. Click **End observation now** in the settings page, or call `POST /api/guard/mode`, to switch immediately and skip the rest of the period.
+There is no observation period by default: the selected mode takes effect immediately. If you want to record evidence only first, set **First-run observation** to the desired number of hours in the settings page. During the period you can click **End observation now** or call `POST /api/guard/mode` to activate the selected mode immediately.
 
 ### Detection rules
 

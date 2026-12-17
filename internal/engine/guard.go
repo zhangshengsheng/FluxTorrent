@@ -39,6 +39,11 @@ import (
 )
 
 const (
+	// legacyFirstRunObserveCutoff：旧版本默认 24 小时首次观察期的迁移截止时间。
+	// 在此之前写入的 FirstRunAt 视为旧默认值，升级后自动关闭观察期，避免默认
+	// 放行吸血 24 小时；用户之后显式配置的观察期不受影响。
+	legacyFirstRunObserveCutoff = int64(1798156800) // 2026-12-25T00:00:00Z
+
 	guardTickInterval        = time.Second
 	guardEventQueueSize      = 8192
 	guardEventDrainMax       = 4096
@@ -275,8 +280,15 @@ func newGuard(store *config.Store, selfPeerID string) *guard {
 
 	cfg := store.Get()
 	now := time.Now().Unix()
-	// 首次启用：记录观察期起点（默认 24h 观察期，用户显式切换模式可跳过）。
-	if cfg.Guard.Enabled && cfg.Guard.FirstRunAt == 0 && cfg.Guard.FirstRunObserveHours > 0 {
+	// 旧版本默认 24 小时首次观察期迁移：不再默认放行吸血，升级后立即按配置模式运行。
+	if cfg.Guard.FirstRunAt > 0 && cfg.Guard.FirstRunObserveHours == 24 && cfg.Guard.FirstRunAt < legacyFirstRunObserveCutoff {
+		cfg.Guard.FirstRunObserveHours = 0
+		cfg.Guard.FirstRunAt = 0
+		if err := store.Put(cfg); err != nil {
+			log.Printf("guard: persist observation migration: %v", err)
+		}
+	} else if cfg.Guard.Enabled && cfg.Guard.FirstRunAt == 0 && cfg.Guard.FirstRunObserveHours > 0 {
+		// 用户显式配置了首次观察期：记录观察期起点。
 		cfg.Guard.FirstRunAt = now
 		if err := store.Put(cfg); err != nil {
 			log.Printf("guard: persist first-run time: %v", err)

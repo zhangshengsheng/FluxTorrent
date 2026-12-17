@@ -14,6 +14,9 @@ func TestGuardDefaultsAndNormalize(t *testing.T) {
 	if d.Guard.Rules.ExcessiveUpload.MinBytes != 64<<20 {
 		t.Fatalf("default min bytes wrong: %d", d.Guard.Rules.ExcessiveUpload.MinBytes)
 	}
+	if d.Guard.FirstRunObserveHours != 0 {
+		t.Fatalf("default observation period should be 0, got %d", d.Guard.FirstRunObserveHours)
+	}
 
 	// 旧配置缺少 guard 键：应回落为默认启用。
 	var cfg Settings
