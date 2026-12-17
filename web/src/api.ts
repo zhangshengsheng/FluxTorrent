@@ -90,6 +90,8 @@ export interface Settings {
     ipv6: boolean;
     utp: boolean;
     disconnectTimeoutSec: number;
+    // BT egress policy: "" = default, "direct://" = force direct connections.
+    proxy_protocol_bt: string;
     // Case-insensitive substrings of a client name or peer ID. An explicit []
     // turns blocking off; an absent key means the server default.
     clientBlacklist: string[];

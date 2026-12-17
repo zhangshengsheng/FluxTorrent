@@ -221,6 +221,8 @@ export const zh: Dict = {
   "settings.trackersAutoAddHelp": "帮新种子更快找到节点，主要针对只给了纯哈希的链接（Moisa 等 TorrServer 应用）。私有种子不会添加。",
   "settings.trackerList": "要添加的 Tracker",
   "settings.trackerListHelp": "每行一个（udp、http 或 https）。",
+  "settings.btDirect": "BT 强制直连",
+  "settings.btDirectHelp": "忽略系统代理环境变量，BitTorrent 连接（Peer/Tracker/DHT）强制直连，覆盖任何其他代理配置；修改需重启生效。",
   "settings.utp": "µTP",
   "settings.utpHelp": "µTP（UDP）传输，比原生 TCP 对网络更温和。",
   "settings.disconnectTimeout": "断开超时",

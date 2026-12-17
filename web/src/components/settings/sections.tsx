@@ -158,6 +158,9 @@ export function NetworkSection({ s, set, locks }: SectionProps) {
           value={s.net.utp} onChange={(utp) => net({ utp })} />
         <SwitchField label={t("settings.ipv6")} help={t("settings.ipv6Help")} badge={restart}
           value={s.net.ipv6} onChange={(ipv6) => net({ ipv6 })} />
+        <SwitchField label={t("settings.btDirect")} help={t("settings.btDirectHelp")} badge={restart}
+          value={s.net.proxy_protocol_bt === "direct://"}
+          onChange={(v) => net({ proxy_protocol_bt: v ? "direct://" : "" })} />
       </SettingsCard>
 
       <SettingsCard title={t("card.trackers")}>

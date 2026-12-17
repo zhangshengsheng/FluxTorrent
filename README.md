@@ -53,6 +53,7 @@ FluxTorrent 把这件苦活挪到一台常开的机器上（NAS、小主机、�
 | 可复用旧文件 | 其他 BitTorrent 客户端下载过的内容按种子结构放好即可续用 |
 | 自动反吸血 | 识别超量下载、重复请求、进度回退、长期只下不上等异常 Peer，按观察/激进/严格模式自动隔离或封禁 |
 | 客户端过滤与来访列表 | 可配置客户端黑名单（默认拒绝 `gopeed`）；设置页可查看当前连接与历史来访客户端，并一键拉黑 |
+| 强制直连 BT 出口 | 设置页可开启 BT 强制直连，忽略系统代理环境变量，覆盖任何其他代理来源，重启生效 |
 
 ## 工作方式
 
@@ -172,6 +173,7 @@ torrserver_password =
 | `FT_CACHE_SIZE_MB` | `1024` | RAM 模式的分片缓冲上限 |
 | `FT_CACHE_PATH` | `/downloads` | 磁盘存储根目录，下载内容存放位置 |
 | `FT_READAHEAD_MB` | `64` | 读头前方预读的数据量，影响读取的顺畅程度 |
+| `FT_PROXY_PROTOCOL_BT` | _（空）_ | 设为 `direct://` 时 BT 协议（Peer/Tracker/DHT）强制直连，覆盖任何代理来源；修改需重启生效 |
 | `FT_API_TOKEN` | _（空）_ | 可选的 Bearer 令牌，供脚本等机器客户端访问 `/api/*` |
 | `FT_AUTH_PASSWORD` | _（空）_ | 设置后界面需要登录，TSNX 的 `torrserver_password` 也填它。留空 = 免登录 |
 | `FT_AUTH_SESSION_HOURS` | `168` | 网页登录有效期（小时），默认 7 天 |

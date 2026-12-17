@@ -220,6 +220,8 @@ export const en: Dict = {
   "settings.trackersAutoAddHelp": "Helps new torrents find peers fast, mainly links sent as a bare hash (Moisa and other TorrServer apps). Never kept on private torrents.",
   "settings.trackerList": "Trackers to add",
   "settings.trackerListHelp": "One per line (udp, http or https).",
+  "settings.btDirect": "Force direct BT egress",
+  "settings.btDirectHelp": "Ignore proxy environment variables and force BitTorrent connections (peers, trackers, DHT) to connect directly; overrides any other proxy source. Requires a restart.",
   "settings.utp": "µTP",
   "settings.utpHelp": "µTP (UDP) transport, gentler on your network than raw TCP.",
   "settings.disconnectTimeout": "Disconnect timeout",

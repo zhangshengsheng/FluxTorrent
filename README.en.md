@@ -53,6 +53,7 @@ To the client this is just a TorrServer. To the server it is a bunch of torrents
 | Reuses existing data | Content downloaded by another BitTorrent client can be reused if the layout matches the torrent |
 | Automatic anti-leech | Detects excessive downloaders, duplicate requests, progress rewind, persistent leechers and more, then isolates or bans them under observe / aggressive / strict mode |
 | Client filter & visitor list | Configurable client blacklist (blocks `gopeed` by default); the settings page shows live connections and historical visitors with one-click blocking |
+| Forced direct BT egress | Toggle in settings to force BitTorrent connections direct, ignoring proxy environment variables and overriding any other proxy source; requires a restart |
 
 ## How it works
 
@@ -172,6 +173,7 @@ Everything can be changed in the web UI and is persisted to `/config`.
 | `FT_CACHE_SIZE_MB` | `1024` | Piece buffer limit in RAM mode |
 | `FT_CACHE_PATH` | `/downloads` | Disk storage root; downloaded content is stored here |
 | `FT_READAHEAD_MB` | `64` | Read-ahead ahead of the read head, which affects how smooth reads feel |
+| `FT_PROXY_PROTOCOL_BT` | _(empty)_ | Set to `direct://` to force BT protocol traffic (peers/trackers/DHT) direct, overriding any proxy source; requires a restart |
 | `FT_API_TOKEN` | _(empty)_ | Optional bearer token for scripts and other machine clients using `/api/*` |
 | `FT_AUTH_PASSWORD` | _(empty)_ | When set, the UI requires a login and TSNX's `torrserver_password` should be the same value. Empty means no login |
 | `FT_AUTH_SESSION_HOURS` | `168` | Web session lifetime in hours (7 days by default) |
