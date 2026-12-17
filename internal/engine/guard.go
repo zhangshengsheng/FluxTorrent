@@ -1074,8 +1074,48 @@ func (g *guard) commit(cfg config.Settings, pending []guardPendingEvidence, now 
 		}
 	}
 
-	// 3) 已有的有效封禁持续执行（观察模式下只豁免自动封禁，人工封禁仍生效）。
+	// 3) 观察模式（含首次观察期）：每个 Peer 身份累计最多下载 ObserveAllowBytes，
+	//    超过后立即断开并不再放行，避免观察期变成无限放行吸血。
+	if mode == config.GuardModeObserve && gcfg.Enabled && gcfg.ObserveAllowBytes > 0 {
+		g.enforceObserveAllowance(gcfg)
+	}
+
+	// 4) 已有的有效封禁持续执行（观察模式下只豁免自动封禁，人工封禁仍生效）。
 	g.closeBannedSessions()
+}
+
+// enforceObserveAllowance 关闭观察模式下累计接收数据超过上限的 Peer 连接。
+func (g *guard) enforceObserveAllowance(gcfg config.Guard) {
+	limit := gcfg.ObserveAllowBytes
+	if limit <= 0 {
+		return
+	}
+	g.mu.Lock()
+	var pcs []*torrent.PeerConn
+	for _, st := range g.sessions {
+		if st.ended || g.isSelfPeer(st.PeerIDHex) {
+			continue
+		}
+		if gcfg.Protection.WhitelistEnabled && whitelistMatch(gcfg.Whitelist, st.IP, st.PeerIDHex, st.PeerIDPrefix, st.PeerIDRaw, st.ClientName) {
+			continue
+		}
+		id := g.identities[st.identityKey]
+		if id == nil || id.Uploaded <= limit {
+			continue
+		}
+		if !st.fired["OBSERVE_CAP"] {
+			st.fired["OBSERVE_CAP"] = true
+			log.Printf("guard: observe allowance exceeded (%d > %d bytes), closing peer %s ip=%s torrent=%s",
+				id.Uploaded, limit, st.PeerIDPrefix, st.IP, st.TorrentID)
+		}
+		if st.pc != nil {
+			pcs = append(pcs, st.pc)
+		}
+	}
+	g.mu.Unlock()
+	for _, pc := range pcs {
+		_ = pc.Close()
+	}
 }
 
 func (g *guard) sessionsByIDLocked(id string) *guardSession {
@@ -1770,8 +1810,13 @@ func (g *guard) prune(cfg config.Settings, nowUnix int64) {
 			delete(g.risks, k)
 		}
 	}
+	observeMode := cfg.Guard.EffectiveMode(nowUnix) == config.GuardModeObserve
 	for k, id := range g.identities {
 		if !active[k] && nowUnix-id.LastUpdate > guardRiskTTL {
+			// 观察模式下保留已超流量上限的身份，保证重连后仍立即被拒绝。
+			if observeMode && id.Uploaded > cfg.Guard.ObserveAllowBytes {
+				continue
+			}
 			delete(g.identities, k)
 		}
 	}
@@ -1787,7 +1832,6 @@ func (g *guard) prune(cfg config.Settings, nowUnix int64) {
 	}
 	g.mu.Unlock()
 
-	_ = cfg
 	// 只清理非常旧的终态封禁记录，保留审计。
 	if len(bans) > 5000 {
 		sort.Slice(bans, func(i, j int) bool { return bans[i].CreatedAt < bans[j].CreatedAt })

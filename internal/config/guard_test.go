@@ -17,6 +17,9 @@ func TestGuardDefaultsAndNormalize(t *testing.T) {
 	if d.Guard.FirstRunObserveHours != 24 {
 		t.Fatalf("default observation period should be 24h, got %d", d.Guard.FirstRunObserveHours)
 	}
+	if d.Guard.ObserveAllowBytes != 100<<20 {
+		t.Fatalf("default observation allowance should be 100MB, got %d", d.Guard.ObserveAllowBytes)
+	}
 
 	// 旧配置缺少 guard 键：应回落为默认启用。
 	var cfg Settings

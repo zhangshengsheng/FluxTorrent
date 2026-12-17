@@ -263,6 +263,8 @@ export const zh: Dict = {
   "guard.peerBanned": "已手动封禁该 Peer（24 小时）",
   "guard.firstRunHours": "首次观察期",
   "guard.firstRunHoursHelp": "首次启用后先以观察模式运行的小时数（0 = 不设观察期）。",
+  "guard.observeAllow": "观察期单 Peer 流量上限",
+  "guard.observeAllowHelp": "观察模式（含首次观察期）下，每个 Peer 身份累计最多可从本节点下载这么多数据；超过后立即断开且不再放行。默认 100 MB。",
   "guard.stat.online": "在线 Peer",
   "guard.stat.risk": "风险 Peer",
   "guard.stat.bans": "有效封禁",
